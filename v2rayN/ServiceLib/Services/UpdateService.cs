@@ -6,48 +6,14 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
     private readonly Func<bool, string, Task>? _updateFunc = updateFunc;
     private static readonly string _tag = "UpdateService";
 
-    public async Task CheckUpdateGuiN(bool preRelease, bool blProxy = true, CancellationToken cancellationToken = default)
-    {
-        var url = string.Empty;
-        var fileName = string.Empty;
-
-        DownloadService downloadHandle = new();
-        downloadHandle.UpdateCompleted += (sender2, args) =>
-        {
-            if (args.Success)
-            {
-                _ = UpdateFunc(false, ResUI.MsgDownloadV2rayCoreSuccessfully);
-                _ = UpdateFunc(true, Utils.UrlEncode(fileName));
-            }
-            else
-            {
-                _ = UpdateFunc(false, args.Msg);
-            }
-        };
-        downloadHandle.Error += (sender2, args) =>
-        {
-            _ = UpdateFunc(false, args.GetException().Message);
-        };
-
-        await UpdateFunc(false, string.Format(ResUI.MsgStartUpdating, ECoreType.v2rayN));
-        var result = await CheckUpdateAsync(downloadHandle, ECoreType.v2rayN, preRelease, blProxy);
-        if (result.Success)
-        {
-            await UpdateFunc(false, string.Format(ResUI.MsgParsingSuccessfully, ECoreType.v2rayN));
-            await UpdateFunc(false, result.Msg);
-
-            url = result.Url!;
-            fileName = Utils.GetTempPath(Utils.GetGuid());
-            await downloadHandle.DownloadFileAsync(new() { FileUrl = url, FilePath = fileName }, blProxy, cancellationToken);
-        }
-        else
-        {
-            await UpdateFunc(false, result.Msg);
-        }
-    }
-
     public async Task CheckUpdateCore(ECoreType type, bool preRelease, bool blProxy = true, CancellationToken cancellationToken = default)
     {
+        if (!CoreInfoManager.Instance.IsCheckUpdateSupported(type))
+        {
+            await UpdateFunc(false, ResUI.MsgNotSupport);
+            return;
+        }
+
         var url = string.Empty;
         var fileName = string.Empty;
 
@@ -137,7 +103,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         return msgs;
     }
 
-    public async Task UpdateGeoFileAll(bool blProxy = true, CancellationToken cancellationToken = default)
+    public async Task UpdateGeoFileAll(bool blProxy = true, CancellationToken cancellationToken = default, bool refreshRussianCache = false)
     {
         var requests = new List<FileDownloadRequest>();
         requests.AddRange(GetGeoFilesRequest());
@@ -146,6 +112,10 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         // NOTE: srs files are more small, so we reverse the order to ensure a good download experience for the user.
         requests.Reverse();
         await DownloadGeoFiles(requests, blProxy, cancellationToken);
+        if (blProxy && refreshRussianCache)
+        {
+            await RussianRulesCache.RefreshPresetsAsync(_config, TimeSpan.Zero, cancellationToken);
+        }
         await UpdateFunc(true, string.Format(ResUI.MsgDownloadGeoFileSuccessfully, "geo"));
     }
 
@@ -391,7 +361,6 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
 
     private List<FileDownloadRequest> GetOtherFilesRequest()
     {
-        //If it is not in China area, no update is required
         if (_config.ConstItem.GeoSourceUrl.IsNotEmpty())
         {
             return [];
@@ -422,6 +391,10 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         var routingItems = await AppManager.Instance.RoutingItems();
         foreach (var routing in routingItems)
         {
+            if (RussianRulesCache.IsRussianPreset(routing))
+            {
+                continue; // RUv1 has its own source and file cache.
+            }
             var rules = JsonUtils.Deserialize<List<RulesItem>>(routing.RuleSet);
             foreach (var item in rules ?? [])
             {
@@ -439,7 +412,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         }
 
         // Append default items
-        geoSiteFiles.AddRange(["google", "cn", "geolocation-cn", "category-ads-all"]);
+        geoSiteFiles.AddRange(["google", "category-ads-all"]);
 
         // Download files
         var path = Utils.GetBinPath("srss");

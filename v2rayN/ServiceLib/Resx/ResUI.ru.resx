@@ -670,7 +670,7 @@
     <value>Автоматически скрывать при запуске</value>
   </data>
   <data name="TbSettingsAutoUpdateInterval" xml:space="preserve">
-    <value>Интервал автоматического обновления Geo в часах</value>
+    <value>Обновлять Geo каждые N часов</value>
   </data>
   <data name="TbSettingsCore" xml:space="preserve">
     <value>Ядро: базовые настройки</value>
@@ -742,7 +742,7 @@
     <value>Включить статистику трафика (требуется перезапуск)</value>
   </data>
   <data name="TbSettingsSubConvert" xml:space="preserve">
-    <value>URL конвертации подписок (необязательно)</value>
+    <value>Адрес сервиса конвертации подписок</value>
   </data>
   <data name="TbSettingsSystemproxy" xml:space="preserve">
     <value>Настройки системного прокси</value>
@@ -954,11 +954,17 @@
   <data name="TbSettingsFontSize" xml:space="preserve">
     <value>Размер шрифта</value>
   </data>
+  <data name="SpeedTestInvalidFile" xml:space="preserve">
+    <value>Нет тестового файла</value>
+  </data>
+  <data name="SpeedTestDownloadFailed" xml:space="preserve">
+    <value>Скачивание не удалось</value>
+  </data>
   <data name="TbSettingsSpeedTestTimeout" xml:space="preserve">
     <value>Тайм-аут одиночного тестирования скорости</value>
   </data>
   <data name="TbSettingsSpeedTestUrl" xml:space="preserve">
-    <value>URL для тестирования скорости</value>
+    <value>Адрес тестового файла для замера скорости</value>
   </data>
   <data name="menuMoveTo" xml:space="preserve">
     <value>Переместить вверх/вниз</value>
@@ -1111,7 +1117,7 @@
     <value>Автоматическая прокрутка в конец</value>
   </data>
   <data name="TbSettingsSpeedPingTestUrl" xml:space="preserve">
-    <value>URL для быстрой проверки реальной задержки</value>
+    <value>Основной адрес HTTP-проверки задержки</value>
   </data>
   <data name="SpeedtestingStop" xml:space="preserve">
     <value>Завершение тестирования...</value>
@@ -1318,16 +1324,16 @@
     <value>Активный</value>
   </data>
   <data name="TbSettingsGeoFilesSource" xml:space="preserve">
-    <value>Источник файлов Geo (необязательно)</value>
+    <value>Источник баз GeoIP и GeoSite (.dat)</value>
   </data>
   <data name="TbSettingsSrsFilesSource" xml:space="preserve">
-    <value>Источник файлов наборов правил sing-box (необязательно)</value>
+    <value>Источник наборов правил sing-box (.srs)</value>
   </data>
   <data name="UpgradeAppNotExistTip" xml:space="preserve">
     <value>Приложение для обновления не найдено</value>
   </data>
   <data name="TbSettingsRoutingRulesSource" xml:space="preserve">
-    <value>Источник правил маршрутизации (необязательно)</value>
+    <value>Источник пресетов маршрутизации (.json)</value>
   </data>
   <data name="menuRegionalPresets" xml:space="preserve">
     <value>Настройка региональных пресетов</value>
@@ -1342,7 +1348,7 @@
     <value>Иран</value>
   </data>
   <data name="TbSettingsChinaUserTip" xml:space="preserve">
-    <value>Пользователи из Китая могут пропустить этот пункт</value>
+    <value>В России GitHub может быть недоступен. Используйте доверенный источник или зеркало.</value>
   </data>
   <data name="menuAddServerViaImage" xml:space="preserve">
     <value>Сканировать QR-код с изображения</value>
@@ -1378,7 +1384,7 @@
     <value>Сворачивать в трей при закрытии окна</value>
   </data>
   <data name="TbSettingsMixedConcurrencyCount" xml:space="preserve">
-    <value>Количество параллельных задач при многопоточном тестировании</value>
+    <value>Параллельных задач при проверке нод</value>
   </data>
   <data name="TbSettingsExceptionTip2" xml:space="preserve">
     <value>Исключения: не использовать прокси для указанных адресов. Разделяйте запятой (,)</value>

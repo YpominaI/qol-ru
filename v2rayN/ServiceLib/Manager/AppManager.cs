@@ -75,6 +75,10 @@ public sealed class AppManager
         }
         _config = config;
         Thread.CurrentThread.CurrentUICulture = new(_config.UiItem.CurrentLanguage);
+        if (OperatingSystem.IsWindows() && config.SystemProxyItem.RecoverProxyOnStartup && !config.SystemProxyItem.LeaveProxyOnExit)
+        {
+            WindowsProxyCleanup.RecoverStale(GetLocalPort(EInboundProtocol.socks), GetLocalPort(EInboundProtocol.pac));
+        }
 
         //Under Win10
         if (Utils.IsWindows() && Environment.OSVersion.Version.Major < 10)
@@ -87,6 +91,7 @@ public sealed class AppManager
         SQLiteHelper.Instance.CreateTable<ServerStatItem>();
         SQLiteHelper.Instance.CreateTable<RoutingItem>();
         SQLiteHelper.Instance.CreateTable<ProfileExItem>();
+        SQLiteHelper.Instance.CreateTable<NodeCheckHistory>();
         SQLiteHelper.Instance.CreateTable<DNSItem>();
         SQLiteHelper.Instance.CreateTable<FullConfigTemplateItem>();
 #pragma warning disable CS0618
@@ -125,7 +130,15 @@ public sealed class AppManager
         {
             Logging.SaveLog("AppExitAsync Begin");
 
-            await SysProxyHandler.UpdateSysProxy(_config, true);
+            if (OperatingSystem.IsWindows())
+            {
+                var proxy = _config.SystemProxyItem;
+                WindowsProxyCleanup.Release(proxy.EnableProxyExitCleanup && !proxy.LeaveProxyOnExit);
+            }
+            else
+            {
+                await SysProxyHandler.UpdateSysProxy(_config, true);
+            }
             AppEvents.AppExitRequested.Publish();
             await Task.Delay(50); //Wait for AppExitRequested to be processed
 
@@ -210,6 +223,7 @@ public sealed class AppManager
                            ,a.StreamSecurity
                            ,a.Subid
                            ,b.remarks as subRemarks
+                           ,b.DisplayColor as SubscriptionColor
                         from ProfileItem a
                         left join SubItem b on a.subid = b.id
                         where 1=1 ";

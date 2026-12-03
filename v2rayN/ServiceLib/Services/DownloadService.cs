@@ -18,39 +18,6 @@ public class DownloadService
     private static readonly string _tag = "DownloadService";
 
     /// <summary>
-    /// Downloads data with the specified proxy and reports progress messages.
-    /// </summary>
-    public async Task<int> DownloadDataAsync(string url, IWebProxy webProxy, Func<bool, string, Task> updateFunc, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            await DownloaderHelper.Instance.DownloadDataAsync4Speed(webProxy,
-                  url,
-                  OnProgress,
-                  cancellationToken);
-
-            void OnProgress(string message)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                updateFunc.Invoke(false, $"{message}");
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            await updateFunc.Invoke(false, ex.Message);
-            if (ex.InnerException != null)
-            {
-                await updateFunc.Invoke(false, ex.InnerException.Message);
-            }
-        }
-        return 0;
-    }
-
-    /// <summary>
     /// Downloads a file and reports progress through events.
     /// </summary>
     public async Task DownloadFileAsync(FileDownloadRequest request, bool blProxy, CancellationToken cancellationToken = default)

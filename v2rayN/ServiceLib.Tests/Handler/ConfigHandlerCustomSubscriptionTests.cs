@@ -39,4 +39,38 @@ public class ConfigHandlerCustomSubscriptionTests
             await profile.PreSocksPort.Should().BeEqualTo(10808);
         }
     }
+
+    [Test]
+    public async Task AddBatchServers_ShouldDeduplicateOnlyTheUpdatedSubscriptionWhenEnabled()
+    {
+        var config = CoreConfigTestFactory.CreateConfig();
+        SQLiteHelper.Instance.CreateTable<SubItem>();
+        SQLiteHelper.Instance.CreateTable<ProfileItem>();
+        var subId = $"sub-{Guid.NewGuid():N}";
+        var otherId = $"sub-{Guid.NewGuid():N}";
+        const string node = "vless://00000000-0000-0000-0000-000000000001@example.invalid:443";
+        const string subscription = $"{node}#first\n{node}#second";
+        try
+        {
+            await ConfigHandler.AddBatchServers(config, subscription, subId, true);
+            await ConfigHandler.AddBatchServers(config, subscription, otherId, true);
+            var before = (await AppManager.Instance.ProfileItems(subId))!;
+            await before.Count.Should().BeEqualTo(2);
+            var active = before.Single(profile => profile.Remarks == "first");
+            config.IndexId = active.IndexId;
+            config.GuiItem.DeduplicateAfterSubscriptionUpdate = true;
+
+            await ConfigHandler.AddBatchServers(config, subscription, subId, true);
+
+            var remaining = (await AppManager.Instance.ProfileItems(subId))!.Single();
+            await remaining.IndexId.Should().BeEqualTo(config.IndexId);
+            await remaining.Remarks.Should().BeEqualTo("first");
+            await (await AppManager.Instance.ProfileItems(otherId))!.Count.Should().BeEqualTo(2);
+        }
+        finally
+        {
+            await ConfigHandler.RemoveServersViaSubid(config, subId, true);
+            await ConfigHandler.RemoveServersViaSubid(config, otherId, true);
+        }
+    }
 }

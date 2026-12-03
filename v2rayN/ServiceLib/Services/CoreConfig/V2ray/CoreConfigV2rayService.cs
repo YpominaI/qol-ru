@@ -7,6 +7,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
     private readonly ProfileItem _node = context.Node;
 
     private V2rayConfig _coreConfig = new();
+    private Dictionary<string, string> _russianGeoReferences = [];
 
     #region public gen function
 
@@ -50,6 +51,7 @@ public partial class CoreConfigV2rayService(CoreConfigContext context)
 
             GenOutbounds();
 
+            _russianGeoReferences = RussianGeoData.GetExternalReferences(context.RoutingItem);
             GenRouting();
 
             GenDns();

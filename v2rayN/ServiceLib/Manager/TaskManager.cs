@@ -68,6 +68,18 @@ public class TaskManager
                 }
             }
 
+            if (numOfExecuted % 60 == 1 && _config.ConstItem.EnableRussianRulesCache && _config.GuiItem.AutoUpdateInterval > 0)
+            {
+                try
+                {
+                    await RussianRulesCache.RefreshPresetsAsync(_config, TimeSpan.FromHours(_config.GuiItem.AutoUpdateInterval));
+                }
+                catch (Exception ex)
+                {
+                    Logging.SaveLog("ScheduledTasks - RussianRulesCache", ex);
+                }
+            }
+
             //Execute once 24 hour
             if (numOfExecuted % 1440 == 1)
             {
@@ -109,8 +121,7 @@ public class TaskManager
                     Logging.SaveLog($"Update subscription end. {msg}");
                 }
             });
-            item.UpdateTime = updateTime;
-            await ConfigHandler.AddSubItem(_config, item);
+            await SQLiteHelper.Instance.ExecuteAsync("update SubItem set UpdateTime = ? where Id = ?", updateTime, item.Id);
             await Task.Delay(1000);
         }
     }

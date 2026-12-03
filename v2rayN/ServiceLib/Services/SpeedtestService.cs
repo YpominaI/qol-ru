@@ -5,14 +5,18 @@ namespace ServiceLib.Services;
 public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateFunc)
 {
     private static readonly string _tag = "SpeedtestService";
+    private const int ProxyTestPageLimit = 64;
+    private const int ProxyTestParallelLimit = 32;
     private readonly Config? _config = config;
     private readonly Func<SpeedTestResult, Task>? _updateFunc = updateFunc;
     private readonly Lock _runLock = new();
+    private readonly SemaphoreSlim _proxyTestGate = new(1, 1);
     private readonly List<CancellationTokenSource> _runCtsList = [];
     private readonly int _speedTestPageSize = config.SpeedTestItem.SpeedTestPageSize ?? Global.SpeedTestPageSize;
     private readonly TimeSpan _delayInterval = TimeSpan.FromSeconds(config.SpeedTestItem.SpeedTestDelayInterval ?? 1);
 
-    public Task RunLoop(ESpeedActionType actionType, List<ProfileItem> selecteds, CancellationToken ct = default)
+    public Task<IReadOnlyDictionary<string, int?>?> RunLoop(ESpeedActionType actionType, List<ProfileItem> selecteds,
+        CancellationToken ct = default, Action<int, int>? reportProgress = null)
     {
         CancellationTokenSource runCts;
 
@@ -23,7 +27,7 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             _runCtsList.Add(runCts);
         }
 
-        return RunLoopAsync(actionType, selecteds, runCts);
+        return RunLoopAsync(actionType, selecteds, runCts, reportProgress);
     }
 
     public void ExitLoop()
@@ -55,15 +59,22 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         }
     }
 
-    private async Task RunLoopAsync(ESpeedActionType actionType, List<ProfileItem> selecteds, CancellationTokenSource runCts)
+    private async Task<IReadOnlyDictionary<string, int?>?> RunLoopAsync(ESpeedActionType actionType, List<ProfileItem> selecteds,
+        CancellationTokenSource runCts, Action<int, int>? reportProgress)
     {
+        var acquired = false;
         try
         {
-            await RunAsync(actionType, selecteds, runCts.Token);
+            if (actionType != ESpeedActionType.Tcping)
+            {
+                await _proxyTestGate.WaitAsync(runCts.Token);
+                acquired = true;
+            }
+            return await RunAsync(actionType, selecteds, runCts.Token, reportProgress);
         }
         catch (OperationCanceledException) when (runCts.IsCancellationRequested)
         {
-            // Ignored
+            return null;
         }
         finally
         {
@@ -73,46 +84,61 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             }
             finally
             {
+                if (acquired)
+                {
+                    _proxyTestGate.Release();
+                }
+                lock (_runLock)
+                {
+                    _runCtsList.Remove(runCts);
+                }
+
+                runCts.Dispose();
                 await UpdateFunc("", ResUI.SpeedtestingCompleted);
             }
-
-            lock (_runLock)
-            {
-                _runCtsList.Remove(runCts);
-            }
-
-            runCts.Dispose();
         }
     }
 
-    private async Task RunAsync(ESpeedActionType actionType, List<ProfileItem> selecteds, CancellationToken ct = default)
+    private async Task<IReadOnlyDictionary<string, int?>?> RunAsync(ESpeedActionType actionType, List<ProfileItem> selecteds,
+        CancellationToken ct, Action<int, int>? reportProgress)
     {
-        var lstSelected = await GetClearItem(actionType, selecteds);
-        var completedIds = new ConcurrentDictionary<string, byte>();
+        var lstSelected = await GetTestItemsAsync(selecteds);
+        var completedIds = new ConcurrentDictionary<string, int?>();
+        var timer = Stopwatch.StartNew();
+        var total = lstSelected.Count;
+        var processed = new HashSet<int>();
+        var progressLock = new Lock();
+        var lastReportedAt = Environment.TickCount64;
 
         try
         {
+            reportProgress?.Invoke(0, total);
+            await SetTestResultAsync(lstSelected, actionType, ResUI.Speedtesting);
+            if (total > 1 && actionType is ESpeedActionType.Speedtest or ESpeedActionType.Mixedtest)
+            {
+                NoticeManager.Instance.Enqueue(ResUI.SpeedtestingPressEscToExit);
+            }
             switch (actionType)
             {
                 case ESpeedActionType.Tcping:
-                    await RunTcpingAsync(lstSelected, completedIds, ct);
+                    await RunTcpingAsync(lstSelected, completedIds, Complete, ct);
                     break;
 
                 case ESpeedActionType.Realping:
-                    await RunRealPingBatchAsync(lstSelected, completedIds, 0, ct);
+                    await RunProxyBatchesAsync(lstSelected, completedIds, RunRealPingAsync, Complete, ct);
                     break;
 
                 case ESpeedActionType.UdpTest:
-                    await RunUdpTestBatchAsync(lstSelected, completedIds, 0, ct);
+                    await RunProxyBatchesAsync(lstSelected, completedIds, RunUdpTestAsync, Complete, ct);
                     break;
 
                 case ESpeedActionType.Speedtest:
-                    await RunMixedTestAsync(lstSelected, completedIds, 1, true, ct);
+                    await RunMixedTestAsync(lstSelected, completedIds, 1, Complete, ct);
                     break;
 
                 case ESpeedActionType.Mixedtest:
-                    await RunMixedTestAsync(lstSelected, completedIds, _config.SpeedTestItem.MixedConcurrencyCount, true,
-                        ct);
+                    await RunMixedTestAsync(lstSelected, completedIds, _config.SpeedTestItem.MixedConcurrencyCount,
+                        Complete, ct);
                     break;
             }
         }
@@ -121,15 +147,60 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             _ = UpdateFunc("", ResUI.SpeedtestingStop);
             await SetTestResultAsync(lstSelected.Where(it => !completedIds.ContainsKey(it.IndexId)).ToList(),
                 actionType, ResUI.SpeedtestingSkip).ConfigureAwait(false);
+            return null;
         }
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
             _ = UpdateFunc("", ex.Message);
+            return null;
+        }
+        finally
+        {
+            if (processed.Count != 0 && processed.Count != total)
+            {
+                reportProgress?.Invoke(processed.Count, total);
+            }
+            var measured = completedIds.Values.Count(delay => delay.HasValue);
+            Logging.SaveLog($"{_tag}: {actionType}, {measured}/{lstSelected.Count} measured, {timer.Elapsed.TotalSeconds:F1} s.");
+            if (_config.SpeedTestItem.RecordNodeCheckHistory)
+            {
+                var results = lstSelected.Select(item => (item.Profile, completedIds.GetValueOrDefault(item.IndexId)));
+                var summaries = await NodeCheckHistoryManager.RecordRunAsync(results, _config.SpeedTestItem.NodeCheckRecentCount);
+                if (_updateFunc != null)
+                {
+                    foreach (var (key, stats) in summaries)
+                    {
+                        await _updateFunc(new SpeedTestResult { NodeCheckKey = key, NodeChecks = stats });
+                    }
+                }
+            }
+        }
+        return ct.IsCancellationRequested ? null : completedIds;
+
+        void Complete(ServerTestItem item)
+        {
+            if (reportProgress == null)
+            {
+                return;
+            }
+            lock (progressLock)
+            {
+                if (!processed.Add(item.QueueNum))
+                {
+                    return;
+                }
+                var now = Environment.TickCount64;
+                if (processed.Count == total || now - lastReportedAt >= 100)
+                {
+                    lastReportedAt = now;
+                    reportProgress(processed.Count, total);
+                }
+            }
         }
     }
 
-    private async Task<List<ServerTestItem>> GetClearItem(ESpeedActionType actionType, List<ProfileItem> selecteds)
+    private async Task<List<ServerTestItem>> GetTestItemsAsync(List<ProfileItem> selecteds)
     {
         var lstSelected = new List<ServerTestItem>(selecteds.Count);
         var ids = selecteds.Where(it => !it.IndexId.IsNullOrEmpty()
@@ -164,14 +235,6 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             });
         }
 
-        //clear test result
-        await SetTestResultAsync(lstSelected, actionType, ResUI.Speedtesting).ConfigureAwait(false);
-
-        if (lstSelected.Count > 1 && (actionType == ESpeedActionType.Speedtest || actionType == ESpeedActionType.Mixedtest))
-        {
-            NoticeManager.Instance.Enqueue(ResUI.SpeedtestingPressEscToExit);
-        }
-
         return lstSelected;
     }
 
@@ -188,10 +251,12 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                     break;
 
                 case ESpeedActionType.Speedtest:
+                    ProfileExManager.Instance.SetTestSpeed(it.IndexId, 0);
                     await UpdateFunc(it.IndexId, "", message);
                     break;
 
                 case ESpeedActionType.Mixedtest:
+                    ProfileExManager.Instance.SetTestSpeed(it.IndexId, 0);
                     await UpdateFunc(it.IndexId, message, message);
                     break;
             }
@@ -199,14 +264,19 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
     }
 
     private async Task RunTcpingAsync(List<ServerTestItem> selecteds,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+        ConcurrentDictionary<string, int?> completedIds, Action<ServerTestItem> complete, CancellationToken ct)
     {
         var pageSize = Math.Min(selecteds.Count, _speedTestPageSize);
         var lstBatch = GetTestBatchItem(selecteds, pageSize);
 
-        foreach (var lst in lstBatch)
+        for (var index = 0; index < lstBatch.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
+            if (index > 0)
+            {
+                await Task.Delay(_delayInterval, ct);
+            }
+            var lst = lstBatch[index];
 
             var parallelOptions = new ParallelOptions
             {
@@ -218,11 +288,16 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             {
                 try
                 {
-                    var responseTime = await GetTcpingTime(item.Address, item.Port, innerCt);
-
-                    ProfileExManager.Instance.SetTestDelay(item.IndexId, responseTime);
-                    await UpdateFunc(item.IndexId, responseTime.ToString());
-                    completedIds.TryAdd(item.IndexId, 0);
+                    int responseTime;
+                    try
+                    {
+                        responseTime = await GetTcpingTime(item.Address, item.Port, innerCt);
+                    }
+                    catch (SocketException)
+                    {
+                        responseTime = -1;
+                    }
+                    await UpdateMeasuredDelayAsync(item, responseTime, completedIds, innerCt);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -232,53 +307,81 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 {
                     Logging.SaveLog(_tag, ex);
                 }
+                if (!innerCt.IsCancellationRequested)
+                {
+                    complete(item);
+                }
             });
-
-            await Task.Delay(_delayInterval, ct);
         }
     }
 
-    private async Task RunRealPingBatchAsync(List<ServerTestItem> lstSelected,
-        ConcurrentDictionary<string, byte> completedIds, int pageSize = 0, CancellationToken ct = default)
+    private async Task RunProxyBatchesAsync(List<ServerTestItem> selecteds, ConcurrentDictionary<string, int?> completedIds,
+        Func<List<ServerTestItem>, ConcurrentDictionary<string, int?>, Action<ServerTestItem>, CancellationToken, Task<bool>> runBatch,
+        Action<ServerTestItem> complete, CancellationToken ct)
     {
-        if (pageSize <= 0)
-        {
-            pageSize = Math.Min(lstSelected.Count, _speedTestPageSize);
-        }
-        var lstTest = GetTestBatchItem(lstSelected, pageSize);
-
-        List<ServerTestItem> lstFailed = [];
-        foreach (var lst in lstTest)
-        {
-            var ret = await RunRealPingAsync(lst, completedIds, ct);
-            if (ret == false)
-            {
-                lstFailed.AddRange(lst);
-            }
-            await Task.Delay(_delayInterval, ct);
-        }
-
-        //Retest the failed part
-        var pageSizeNext = pageSize / 2;
-        if (lstFailed.Count > 0 && pageSizeNext > 0)
+        var available = new List<ServerTestItem>();
+        foreach (var group in selecteds.GroupBy(item => item.CoreType))
         {
             ct.ThrowIfCancellationRequested();
-
-            await UpdateFunc("", string.Format(ResUI.SpeedtestingTestFailedPart, lstFailed.Count));
-
-            if (pageSizeNext > _config.SpeedTestItem.MixedConcurrencyCount)
+            var core = CoreInfoManager.Instance.GetCoreInfo(group.Key);
+            if (CoreInfoManager.Instance.GetCoreExecFile(core, out var error).IsNotEmpty())
             {
-                await RunRealPingBatchAsync(lstFailed, completedIds, pageSizeNext, ct);
+                available.AddRange(group);
+                continue;
             }
-            else
+            await UpdateFunc("", error);
+            foreach (var item in group)
             {
-                await RunMixedTestAsync(lstSelected, completedIds, _config.SpeedTestItem.MixedConcurrencyCount, false, ct);
+                await UpdateFunc(item.IndexId, ResUI.FailedToRunCore);
+                complete(item);
+            }
+        }
+
+        var batches = GetTestBatchItem(available, Math.Min(_speedTestPageSize, ProxyTestPageLimit));
+        for (var index = 0; index < batches.Count; index++)
+        {
+            if (index > 0)
+            {
+                await Task.Delay(_delayInterval, ct);
+            }
+            await RunWithIsolationAsync(batches[index]);
+        }
+
+        async Task RunWithIsolationAsync(List<ServerTestItem> batch)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await runBatch(batch, completedIds, complete, ct))
+            {
+                foreach (var item in batch)
+                {
+                    complete(item);
+                }
+                return;
+            }
+
+            var pending = batch.Where(item => !completedIds.ContainsKey(item.IndexId)).ToList();
+            if (pending.Count == 0)
+            {
+                return;
+            }
+            if (batch.Count == 1)
+            {
+                await UpdateFunc(pending[0].IndexId, ResUI.FailedToRunCore);
+                complete(pending[0]);
+                return;
+            }
+
+            // A rejected outbound can prevent the entire core from starting. Retry only the unmeasured profiles.
+            Logging.SaveLog($"{_tag}: retrying {pending.Count} unmeasured profiles in smaller batches.");
+            foreach (var part in pending.Chunk((pending.Count + 1) / 2))
+            {
+                await RunWithIsolationAsync(part.ToList());
             }
         }
     }
 
     private async Task<bool> RunRealPingAsync(List<ServerTestItem> selecteds,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+        ConcurrentDictionary<string, int?> completedIds, Action<ServerTestItem> complete, CancellationToken ct)
     {
         ProcessService processService = null;
         try
@@ -288,11 +391,14 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             {
                 return false;
             }
-            await Task.Delay(1000, ct);
+            if (!await WaitForTestCoreAsync(processService, selecteds, ct))
+            {
+                return false;
+            }
 
             var parallelOptions = new ParallelOptions
             {
-                MaxDegreeOfParallelism = selecteds.Count,
+                MaxDegreeOfParallelism = Math.Min(selecteds.Count, ProxyTestParallelLimit),
                 CancellationToken = ct,
             };
 
@@ -301,13 +407,14 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 if (!it.AllowTest)
                 {
                     await UpdateFunc(it.IndexId, ResUI.SpeedtestingSkip);
-                    completedIds.TryAdd(it.IndexId, 0);
+                    completedIds.TryAdd(it.IndexId, null);
+                    complete(it);
                     return;
                 }
 
                 try
                 {
-                    await DoRealPing(it, completedIds, innerCt);
+                    await DoRealPing(it, processService, completedIds, innerCt);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -317,7 +424,12 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 {
                     Logging.SaveLog(_tag, ex);
                 }
+                if (completedIds.ContainsKey(it.IndexId))
+                {
+                    complete(it);
+                }
             });
+            return !processService.HasExited || selecteds.All(it => completedIds.ContainsKey(it.IndexId));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -326,50 +438,20 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
         finally
         {
             if (processService != null)
             {
-                await processService?.StopAsync();
+                await processService.StopAsync();
+                processService.Dispose();
             }
-        }
-        return true;
-    }
-
-    private async Task RunUdpTestBatchAsync(List<ServerTestItem> lstSelected,
-        ConcurrentDictionary<string, byte> completedIds, int pageSize = 0, CancellationToken ct = default)
-    {
-        if (pageSize <= 0)
-        {
-            pageSize = Math.Min(lstSelected.Count, _speedTestPageSize);
-        }
-        var lstTest = GetTestBatchItem(lstSelected, pageSize);
-
-        List<ServerTestItem> lstFailed = [];
-        foreach (var lst in lstTest)
-        {
-            var ret = await RunUdpTestAsync(lst, completedIds, ct);
-            if (ret == false)
-            {
-                lstFailed.AddRange(lst);
-            }
-            await Task.Delay(_delayInterval, ct);
-        }
-
-        //Retest the failed part
-        if (lstFailed.Count > 0)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            await UpdateFunc("", string.Format(ResUI.SpeedtestingTestFailedPart, lstFailed.Count));
-
-            await RunUdpTestAsync(lstFailed, completedIds, ct);
         }
     }
 
     private async Task<bool> RunUdpTestAsync(List<ServerTestItem> selecteds,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+        ConcurrentDictionary<string, int?> completedIds, Action<ServerTestItem> complete, CancellationToken ct)
     {
         ProcessService processService = null;
         try
@@ -379,11 +461,14 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             {
                 return false;
             }
-            await Task.Delay(1000, ct);
+            if (!await WaitForTestCoreAsync(processService, selecteds, ct))
+            {
+                return false;
+            }
 
             var parallelOptions = new ParallelOptions
             {
-                MaxDegreeOfParallelism = selecteds.Count,
+                MaxDegreeOfParallelism = Math.Min(selecteds.Count, ProxyTestParallelLimit),
                 CancellationToken = ct,
             };
 
@@ -392,13 +477,14 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 if (!it.AllowTest)
                 {
                     await UpdateFunc(it.IndexId, ResUI.SpeedtestingSkip);
-                    completedIds.TryAdd(it.IndexId, 0);
+                    completedIds.TryAdd(it.IndexId, null);
+                    complete(it);
                     return;
                 }
 
                 try
                 {
-                    await DoUdpTest(it, completedIds, innerCt);
+                    await DoUdpTest(it, processService, completedIds, innerCt);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -408,7 +494,12 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
                 {
                     Logging.SaveLog(_tag, ex);
                 }
+                if (completedIds.ContainsKey(it.IndexId))
+                {
+                    complete(it);
+                }
             });
+            return !processService.HasExited || selecteds.All(it => completedIds.ContainsKey(it.IndexId));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -417,26 +508,25 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
         finally
         {
             if (processService != null)
             {
-                await processService?.StopAsync();
+                await processService.StopAsync();
+                processService.Dispose();
             }
         }
-        return true;
     }
 
     private async Task RunMixedTestAsync(List<ServerTestItem> selecteds,
-        ConcurrentDictionary<string, byte> completedIds, int concurrencyCount, bool blSpeedTest,
-        CancellationToken ct = default)
+        ConcurrentDictionary<string, int?> completedIds, int concurrencyCount, Action<ServerTestItem> complete,
+        CancellationToken ct)
     {
-        var downloadHandle = new DownloadService();
-
         var parallelOptions = new ParallelOptions
         {
-            MaxDegreeOfParallelism = concurrencyCount,
+            MaxDegreeOfParallelism = Math.Max(1, concurrencyCount),
             CancellationToken = ct,
         };
 
@@ -448,25 +538,20 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             try
             {
                 processService = await CoreManager.Instance.LoadCoreConfigSpeedtest(it);
-                if (processService is null)
+                if (processService is null || !await WaitForTestCoreAsync(processService, [it], innerCt))
                 {
-                    await UpdateFunc(it.IndexId, "", ResUI.FailedToRunCore);
+                    await UpdateFunc(it.IndexId, ResUI.FailedToRunCore, ResUI.SpeedtestingSkip);
                     return;
                 }
 
-                await Task.Delay(1000, innerCt);
-
-                var delay = await DoRealPing(it, completedIds, innerCt);
-                if (blSpeedTest)
+                var delay = await DoRealPing(it, processService, completedIds, innerCt);
+                if (delay > 0)
                 {
-                    if (delay > 0)
-                    {
-                        await DoSpeedTest(downloadHandle, it, completedIds, innerCt);
-                    }
-                    else
-                    {
-                        await UpdateFunc(it.IndexId, "", ResUI.SpeedtestingSkip);
-                    }
+                    await DoSpeedTest(it, innerCt);
+                }
+                else
+                {
+                    await UpdateFunc(it.IndexId, "", ResUI.SpeedtestingSkip);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -479,26 +564,45 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             }
             finally
             {
+                if (!innerCt.IsCancellationRequested)
+                {
+                    complete(it);
+                }
                 if (processService != null)
                 {
                     await processService.StopAsync();
+                    processService.Dispose();
                 }
             }
         });
     }
 
-    private async Task<int> DoRealPing(ServerTestItem it,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+    private async Task<int> DoRealPing(ServerTestItem it, ProcessService process,
+        ConcurrentDictionary<string, int?> completedIds, CancellationToken ct = default)
     {
         var webProxy = new WebProxy($"socks5://{Global.Loopback}:{it.Port}");
         var responseTime = await ConnectionHandler.GetRealPingTime(webProxy, ct);
 
-        ProfileExManager.Instance.SetTestDelay(it.IndexId, responseTime);
-        await UpdateFunc(it.IndexId, responseTime.ToString());
+        if (responseTime < 0 && process.HasExited)
+        {
+            await UpdateFunc(it.IndexId, ResUI.FailedToRunCore);
+            return -1;
+        }
+        await UpdateMeasuredDelayAsync(it, responseTime, completedIds, ct);
 
         if (!_config.UiItem.HideColumnIpInfo && responseTime > 0)
         {
-            var ipInfo = await ConnectionHandler.GetIPInfo(webProxy, ct);
+            using var ipCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            ipCts.CancelAfter(TimeSpan.FromSeconds(2));
+            IpInfoResult? ipInfo;
+            try
+            {
+                ipInfo = await ConnectionHandler.GetIPInfo(webProxy, ipCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                ipInfo = null;
+            }
             var ipStr = ipInfo?.ToString() ?? Global.None;
             ProfileExManager.Instance.SetTestIpInfo(it.IndexId, ipStr);
             await UpdateIpInfoFunc(it.IndexId, ipStr);
@@ -508,12 +612,10 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             await UpdateIpInfoFunc(it.IndexId, ResUI.SpeedtestingSkip);
         }
 
-        completedIds.TryAdd(it.IndexId, 0);
         return responseTime;
     }
 
-    private async Task DoSpeedTest(DownloadService downloadHandle, ServerTestItem it,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+    private async Task DoSpeedTest(ServerTestItem it, CancellationToken ct)
     {
         await UpdateFunc(it.IndexId, "", ResUI.Speedtesting);
 
@@ -523,28 +625,118 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         var linkedCt = linkedCts.Token;
-        await downloadHandle.DownloadDataAsync(url, webProxy, async (success, msg) =>
+        decimal speed = 0;
+        try
         {
-            decimal.TryParse(msg, out var dec);
-            if (dec > 0)
+            await DownloaderHelper.Instance.DownloadDataAsync4Speed(webProxy, url, async value =>
             {
-                ProfileExManager.Instance.SetTestSpeed(it.IndexId, dec);
+                ct.ThrowIfCancellationRequested();
+                speed = value;
+                await UpdateFunc(it.IndexId, "", value.ToString("F2"));
+            }, linkedCt);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            if (speed == 0)
+            {
+                await UpdateFunc(it.IndexId, "", $"{ResUI.TbSettingsSpeedTestTimeout}: {timeout} s");
             }
-            await UpdateFunc(it.IndexId, "", msg);
-        }, linkedCt);
-        completedIds.TryAdd(it.IndexId, 0);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await UpdateFunc(it.IndexId, "", ResUI.SpeedtestingSkip);
+            throw;
+        }
+        catch (InvalidDataException ex)
+        {
+            Logging.SaveLog(_tag, ex);
+            await UpdateFunc(it.IndexId, "", ResUI.SpeedTestInvalidFile);
+            return;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            Logging.SaveLog(_tag, ex);
+            await UpdateFunc(it.IndexId, "", ResUI.SpeedTestDownloadFailed);
+            return;
+        }
+        ct.ThrowIfCancellationRequested();
+        if (speed > 0)
+        {
+            ProfileExManager.Instance.SetTestSpeed(it.IndexId, speed);
+        }
     }
 
-    private async Task<int> DoUdpTest(ServerTestItem it,
-        ConcurrentDictionary<string, byte> completedIds, CancellationToken ct = default)
+    private static async Task<bool> WaitForTestCoreAsync(ProcessService process, List<ServerTestItem> selecteds, CancellationToken ct)
+    {
+        var item = selecteds.FirstOrDefault(it => it.AllowTest);
+        if (item == null)
+        {
+            return true;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(Global.LocalFetch);
+        try
+        {
+            while (!process.HasExited)
+            {
+                using var tcp = new TcpClient();
+                try
+                {
+                    await tcp.ConnectAsync(IPAddress.Loopback, item.Port, timeout.Token);
+                    return !process.HasExited;
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+                {
+                    await Task.Delay(50, timeout.Token);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+        Logging.SaveLog($"{_tag}: test core did not open port {item.Port} ({selecteds.Count} profiles).");
+        return false;
+    }
+
+    private async Task<int> DoUdpTest(ServerTestItem it, ProcessService process,
+        ConcurrentDictionary<string, int?> completedIds, CancellationToken ct = default)
     {
         var udpService = UdpTestService.CreateFromTarget(_config?.SpeedTestItem.UdpTestTarget, out var udpTestUrl);
-        var responseTime = (int)(await udpService.SendUdpRequestAsync(udpTestUrl, it.Port, ct)).TotalMilliseconds;
+        int responseTime;
+        try
+        {
+            responseTime = (int)(await udpService.SendUdpRequestAsync(udpTestUrl, it.Port, ct)).TotalMilliseconds;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Logging.SaveLog(_tag, ex);
+            responseTime = -1;
+        }
 
-        ProfileExManager.Instance.SetTestDelay(it.IndexId, responseTime);
-        await UpdateFunc(it.IndexId, responseTime.ToString());
-        completedIds.TryAdd(it.IndexId, 0);
+        if (responseTime < 0 && process.HasExited)
+        {
+            await UpdateFunc(it.IndexId, ResUI.FailedToRunCore);
+            return -1;
+        }
+        await UpdateMeasuredDelayAsync(it, responseTime, completedIds, ct);
         return responseTime;
+    }
+
+    private async Task UpdateMeasuredDelayAsync(ServerTestItem item, int delay,
+        ConcurrentDictionary<string, int?> completedIds, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        completedIds[item.IndexId] = delay;
+        ProfileExManager.Instance.SetTestDelay(item.IndexId, delay);
+        if (_updateFunc != null)
+        {
+            await _updateFunc(new SpeedTestResult
+            {
+                IndexId = item.IndexId,
+                Delay = delay.ToString(),
+            });
+        }
     }
 
     private async Task<int> GetTcpingTime(string? url, int port, CancellationToken ct = default)
@@ -571,7 +763,7 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
             await clientSocket.ConnectAsync(endPoint, linkedCts.Token).ConfigureAwait(false);
-            responseTime = (int)timer.ElapsedMilliseconds;
+            responseTime = Math.Max(1, (int)timer.ElapsedMilliseconds);
         }
         catch
         {

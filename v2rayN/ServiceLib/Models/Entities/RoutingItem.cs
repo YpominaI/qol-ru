@@ -18,4 +18,12 @@ public class RoutingItem
     public string DomainStrategy4Singbox { get; set; }
     public int Sort { get; set; }
     public bool IsActive { get; set; }
+
+    [Ignore, JsonIgnore]
+    public string LocalRulesStatus => RussianRulesCache.GetStatus(this);
+
+    [Ignore, JsonIgnore]
+    public string DisplayName => LocalRulesStatus.StartsWith("Локальные списки ", StringComparison.Ordinal)
+        ? $"⚠ {Remarks}"
+        : Remarks;
 }

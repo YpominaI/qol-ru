@@ -19,6 +19,11 @@ public partial class ProfilesViewModel : MyReactiveObject
     private readonly Dictionary<string, bool> _dicHeaderSort = new();
     private SpeedtestService? _speedtestService;
     private string? _pendingSelectIndexId;
+    private List<ProfileItemModel>? _profileOrderBeforeCheck;
+    private int _checkViewVersion;
+    private int _testProgressVersion;
+    private ILookup<string, ProfileItemModel>? _profilesById;
+    private ILookup<string, ProfileItemModel>? _profilesByCheckKey;
 
     #endregion private prop
 
@@ -41,6 +46,26 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     [Reactive]
     public partial string ServerFilter { get; set; }
+
+    [Reactive]
+    public partial bool HasCheckView { get; set; }
+
+    [Reactive]
+    public partial bool ShowTestProgress { get; set; }
+
+    [Reactive]
+    public partial int TestProgressTotal { get; set; } = 1;
+
+    [Reactive]
+    public partial int TestProgressCompleted { get; set; }
+
+    [Reactive]
+    public partial string TestProgressText { get; set; } = string.Empty;
+
+    [Reactive]
+    public partial string TestProgressEta { get; set; } = string.Empty;
+
+    public ReactiveCommand<RxVoid, RxVoid> RestoreProfileOrderCmd { get; }
 
     #endregion ObservableCollection
 
@@ -95,6 +120,12 @@ public partial class ProfilesViewModel : MyReactiveObject
     public ProfilesViewModel()
     {
         _config = AppManager.Instance.Config;
+        RestoreProfileOrderCmd = ReactiveCommand.Create(RestoreProfileOrder);
+        ProfileItems.CollectionChanged += (_, _) =>
+        {
+            _profilesById = null;
+            _profilesByCheckKey = null;
+        };
 
         #region WhenAnyValue && ReactiveCommand
 
@@ -271,15 +302,30 @@ public partial class ProfilesViewModel : MyReactiveObject
         ReloadRequested.Publish();
     }
 
-    public async Task SetSpeedTestResult(SpeedTestResult result)
+    public void SetSpeedTestResult(SpeedTestResult result)
     {
+        if (result.NodeChecks is { } stats)
+        {
+            _profilesByCheckKey ??= (_profileOrderBeforeCheck ?? (IEnumerable<ProfileItemModel>)ProfileItems)
+                .ToLookup(profile => profile.NodeCheckKey);
+            foreach (var profile in _profilesByCheckKey[result.NodeCheckKey])
+            {
+                if (profile.NodeChecks == null || profile.NodeChecks.Attempts <= stats.Attempts)
+                {
+                    profile.SetNodeChecks(stats);
+                }
+            }
+            return;
+        }
         if (result.IndexId.IsNullOrEmpty())
         {
             NoticeManager.Instance.SendMessageEx(result.Delay);
             NoticeManager.Instance.Enqueue(result.Delay);
             return;
         }
-        var item = ProfileItems.FirstOrDefault(it => it.IndexId == result.IndexId);
+        _profilesById ??= (_profileOrderBeforeCheck ?? (IEnumerable<ProfileItemModel>)ProfileItems)
+            .ToLookup(profile => profile.IndexId);
+        var item = _profilesById[result.IndexId].FirstOrDefault();
         if (item == null)
         {
             return;
@@ -298,7 +344,6 @@ public partial class ProfilesViewModel : MyReactiveObject
         {
             item.IpInfo = result.IpInfo ?? string.Empty;
         }
-        await Task.CompletedTask;
     }
 
     public async Task UpdateStatistics(ServerSpeedItem update)
@@ -352,14 +397,14 @@ public partial class ProfilesViewModel : MyReactiveObject
     public async Task RefreshServers()
     {
         RefreshServersRequested.Publish();
-
-        // await Task.Delay(200);
-
         await Task.CompletedTask;
     }
 
     public async Task RefreshServersBiz()
     {
+        ++_checkViewVersion;
+        _profileOrderBeforeCheck = null;
+        HasCheckView = false;
         var lstModel = await GetProfileItemsEx(_config.SubIndexId, _serverFilter);
 
         ProfileItems.ReplaceRange(lstModel ?? []);
@@ -403,6 +448,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         var lstServerStat = (_config.GuiItem.EnableStatistics ? StatisticsManager.Instance.ServerStat : null) ?? [];
         var lstProfileExs = await ProfileExManager.Instance.GetProfileExs();
+        var nodeChecks = await NodeCheckHistoryManager.LoadAsync(_config.SpeedTestItem);
         lstModel = (from t in lstModel
                     join t2 in lstServerStat on t.IndexId equals t2.IndexId into t2b
                     from t22 in t2b.DefaultIfEmpty()
@@ -419,13 +465,19 @@ public partial class ProfilesViewModel : MyReactiveObject
                         Network = t.Network,
                         StreamSecurity = t.StreamSecurity,
                         Subid = t.Subid,
-                        SubRemarks = t.SubRemarks,
+                         SubRemarks = t.SubRemarks,
+                         SubscriptionNameColor = _config.UiItem.ShowSubscriptionColors && _config.UiItem.ShowSubscriptionColorInName
+                             ? t.SubscriptionColor : null,
+                         SubscriptionGroupColor = _config.UiItem.ShowSubscriptionColors && _config.UiItem.ShowSubscriptionColorInGroup
+                             ? t.SubscriptionColor : null,
                         IsActive = t.IndexId == _config.IndexId,
-                        Sort = t33?.Sort ?? 0,
+                         Sort = t33?.Sort ?? 0,
+                         NodeCheckKey = nodeChecks.GetValueOrDefault(t.IndexId).Key,
+                         NodeChecks = nodeChecks.GetValueOrDefault(t.IndexId).Summary,
                         Delay = t33?.Delay ?? 0,
                         Speed = t33?.Speed ?? 0,
                         DelayVal = t33?.Delay != 0 ? $"{t33?.Delay}" : string.Empty,
-                        SpeedVal = t33?.Speed > 0 ? $"{t33?.Speed}" : t33?.Message ?? string.Empty,
+                        SpeedVal = t33?.Speed > 0 ? t33.Speed.ToString("F2") : t33?.Message ?? string.Empty,
                         IpInfo = t33?.IpInfo ?? string.Empty,
                         TodayDown = t22 == null ? "" : Utils.HumanFy(t22.TodayDown),
                         TodayUp = t22 == null ? "" : Utils.HumanFy(t22.TodayUp),
@@ -534,13 +586,13 @@ public partial class ProfilesViewModel : MyReactiveObject
             return;
         }
 
-        var tuple = await ConfigHandler.DedupServerList(_config, _config.SubIndexId);
-        if (tuple.Item1 > 0 || tuple.Item2 > 0)
+        var (total, remaining) = await ConfigHandler.DedupServerList(_config, _config.SubIndexId);
+        if (remaining < total)
         {
             await RefreshServers();
             Reload();
         }
-        NoticeManager.Instance.Enqueue(string.Format(ResUI.RemoveDuplicateServerResult, tuple.Item1, tuple.Item2));
+        NoticeManager.Instance.Enqueue(string.Format(ResUI.RemoveDuplicateServerResult, total, remaining));
     }
 
     private async Task CopyServer()
@@ -675,7 +727,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public async Task MoveServer(EMove eMove)
     {
-        var lstProfile = ProfileItems?.Select(t => t.IndexId).ToList() ?? [];
+        var lstProfile = (_profileOrderBeforeCheck ?? (IEnumerable<ProfileItemModel>)ProfileItems).Select(t => t.IndexId).ToList();
         var index = lstProfile.IndexOf(SelectedProfile.IndexId);
         if (index < 0)
         {
@@ -691,6 +743,10 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public async Task MoveServerTo(int startIndex, ProfileItemModel targetItem)
     {
+        if (HasCheckView)
+        {
+            return;
+        }
         var targetIndex = ProfileItems.IndexOf(targetItem);
         if (startIndex >= 0 && targetIndex >= 0 && startIndex != targetIndex)
         {
@@ -704,6 +760,9 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public async Task ServerSpeedtest(ESpeedActionType actionType)
     {
+        var version = ++_checkViewVersion;
+        var subId = _config.SubIndexId;
+        var filter = _serverFilter;
         List<ProfileItem>? lstSelected;
         if (actionType is ESpeedActionType.Mixedtest or ESpeedActionType.FastRealping)
         {
@@ -712,7 +771,9 @@ public partial class ProfilesViewModel : MyReactiveObject
                 actionType = ESpeedActionType.Realping;
             }
 
-            lstSelected = JsonUtils.Deserialize<List<ProfileItem>>(JsonUtils.Serialize(ProfileItems?.OrderBy(t => t.Sort)));
+            var ids = (_profileOrderBeforeCheck ?? (IEnumerable<ProfileItemModel>)ProfileItems)
+                .OrderBy(item => item.Sort).Select(item => item.IndexId);
+            lstSelected = await AppManager.Instance.GetProfileItemsOrderedByIndexIds(ids);
         }
         else
         {
@@ -724,15 +785,157 @@ public partial class ProfilesViewModel : MyReactiveObject
             return;
         }
 
-        _speedtestService ??= new SpeedtestService(_config, async (SpeedTestResult result) =>
+        _speedtestService ??= new SpeedtestService(_config, result =>
         {
-            RxSchedulers.MainThreadScheduler.Schedule(() =>
-            {
-                _ = SetSpeedTestResult(result);
-            });
-            await Task.CompletedTask;
+            RxSchedulers.MainThreadScheduler.Schedule(() => SetSpeedTestResult(result));
+            return Task.CompletedTask;
         });
-        _speedtestService?.RunLoop(actionType, lstSelected);
+        if (version == _checkViewVersion && _profileOrderBeforeCheck != null)
+        {
+            RestoreProfileOrder();
+            version = _checkViewVersion;
+        }
+
+        var progressVersion = ++_testProgressVersion;
+        ShowTestProgress = false;
+        TestProgressEta = string.Empty;
+        var progressTimer = new Stopwatch();
+        var eta = new SpeedTestEta();
+        using var etaTick = new CancellationTokenSource();
+        var etaToken = etaTick.Token;
+        var scheduler = RxSchedulers.MainThreadScheduler;
+        IReadOnlyDictionary<string, int?>? results = null;
+        try
+        {
+            results = await _speedtestService.RunLoop(actionType, lstSelected, reportProgress: (completed, total) =>
+            {
+                if (completed == 0)
+                {
+                    progressTimer.Start();
+                }
+                scheduler.Schedule(() =>
+                {
+                    if (progressVersion == _testProgressVersion && total > 0)
+                    {
+                        TestProgressTotal = total;
+                        TestProgressCompleted = completed;
+                        TestProgressText = $"{completed} / {total}";
+                        ShowTestProgress = true;
+                        if (completed == 0)
+                        {
+                            _ = UpdateEtaAsync();
+                        }
+                        if (completed >= total)
+                        {
+                            TestProgressEta = string.Empty;
+                        }
+                    }
+                });
+            });
+        }
+        finally
+        {
+            etaTick.Cancel();
+            scheduler.Schedule(() =>
+            {
+                if (progressVersion != _testProgressVersion || !ShowTestProgress)
+                {
+                    return;
+                }
+                if (results == null)
+                {
+                    TestProgressText = $"{ResUI.SpeedtestingStop} {TestProgressCompleted} / {TestProgressTotal}";
+                }
+                TestProgressEta = string.Empty;
+                scheduler.Schedule(TimeSpan.FromSeconds(2), () =>
+                {
+                    if (progressVersion == _testProgressVersion)
+                    {
+                        ShowTestProgress = false;
+                    }
+                });
+            });
+        }
+        if (results == null)
+        {
+            return;
+        }
+        scheduler.Schedule(() =>
+        {
+            if (version == _checkViewVersion && subId == _config.SubIndexId && filter == _serverFilter
+                && (_config.SpeedTestItem.AutoSortAfterCheck || _config.SpeedTestItem.HideFailedChecks))
+            {
+                ApplyCheckView(results);
+            }
+        });
+
+        async Task UpdateEtaAsync()
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(etaToken).ConfigureAwait(false))
+                {
+                    scheduler.Schedule(() =>
+                    {
+                        if (!etaToken.IsCancellationRequested && progressVersion == _testProgressVersion)
+                        {
+                            TestProgressEta = eta.Update(TestProgressCompleted, TestProgressTotal, progressTimer.Elapsed);
+                        }
+                    });
+                }
+            }
+            catch (OperationCanceledException) when (etaToken.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private void ApplyCheckView(IReadOnlyDictionary<string, int?> results)
+    {
+        if (!ProfileItems.Any(profile => results.GetValueOrDefault(profile.IndexId).HasValue))
+        {
+            return;
+        }
+        _profileOrderBeforeCheck = ProfileItems.ToList();
+        var visible = _profileOrderBeforeCheck.Where(profile =>
+            !_config.SpeedTestItem.HideFailedChecks || results.GetValueOrDefault(profile.IndexId) is not < 0);
+        if (_config.SpeedTestItem.AutoSortAfterCheck)
+        {
+            visible = _config.SpeedTestItem.SortChecksBySuccessRate
+                ? visible.OrderByDescending(profile => profile.NodeChecks?.Rate)
+                : visible.OrderBy(profile => GetSortDelay(profile, results));
+        }
+        ReplaceProfileView(visible.ToList());
+        HasCheckView = true;
+    }
+
+    private static int GetSortDelay(ProfileItemModel profile, IReadOnlyDictionary<string, int?> results)
+    {
+        if (results.GetValueOrDefault(profile.IndexId) is { } delay)
+        {
+            return delay >= 0 ? delay : int.MaxValue;
+        }
+        return profile.Delay > 0 ? profile.Delay : int.MaxValue;
+    }
+
+    private void RestoreProfileOrder()
+    {
+        if (_profileOrderBeforeCheck is not { } profiles)
+        {
+            return;
+        }
+        ++_checkViewVersion;
+        _profileOrderBeforeCheck = null;
+        HasCheckView = false;
+        ReplaceProfileView(profiles);
+    }
+
+    private void ReplaceProfileView(List<ProfileItemModel> profiles)
+    {
+        var previous = SelectedProfile;
+        ProfileItems.ReplaceRange(profiles);
+        SelectedProfile = profiles.Contains(previous) ? previous : profiles.FirstOrDefault();
     }
 
     public void ServerSpeedtestStop()

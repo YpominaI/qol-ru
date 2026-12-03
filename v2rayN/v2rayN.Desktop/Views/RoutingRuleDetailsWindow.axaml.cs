@@ -82,6 +82,6 @@ public partial class RoutingRuleDetailsWindow : WindowBase<RoutingRuleDetailsVie
 
     private void linkRuleobjectDoc_Click(object? sender, RoutedEventArgs e)
     {
-        ProcUtils.ProcessStart("https://xtls.github.io/config/routing.html#ruleobject");
+        ProcUtils.ProcessStart("https://xtls.github.io/en/config/routing.html#ruleobject");
     }
 }

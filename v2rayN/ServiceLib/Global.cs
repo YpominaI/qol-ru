@@ -8,7 +8,6 @@ public class Global
     public const string GeoUrl = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/{0}.dat";
     public const string SingboxRulesetUrl = @"https://raw.githubusercontent.com/2dust/sing-box-rules/rule-set-{0}/{1}.srs";
 
-    public const string PromotionUrl = @"aHR0cHM6Ly85LjIzNDQ1Ni54eXovYWJjLmh0bWw=";
     public const string ConfigFileName = "guiNConfig.json";
     public const string CoreConfigFileName = "config.json";
     public const string CorePreConfigFileName = "configPre.json";
@@ -142,7 +141,6 @@ public class Global
     public static readonly List<string> SubConvertUrls =
     [
         @"https://sub.xeton.dev/sub?url={0}",
-        @"https://api.dler.io/sub?url={0}",
         @"http://127.0.0.1:25500/sub?url={0}",
         ""
     ];
@@ -466,13 +464,10 @@ public class Global
 
     public static readonly List<string> DomainDirectDNSAddress =
     [
-        "119.29.29.29",
-        "223.5.5.5",
-        "119.29.29.29,223.5.5.5,https://doh.pub/dns-query",
-        "https://doh.pub/dns-query",
-        "https://dns.alidns.com/dns-query",
-        "https://doh.pub/dns-query,https://dns.alidns.com/dns-query",
-        "localhost"
+        "localhost",
+        "77.88.8.8",
+        "https://common.dot.dns.yandex.net/dns-query",
+        "1.1.1.1",
     ];
 
     public static readonly List<string> DomainRemoteDNSAddress =
@@ -493,9 +488,9 @@ public class Global
 
     public static readonly List<string> DomainPureIPDNSAddress =
     [
-        "119.29.29.29",
-        "223.5.5.5",
-        "localhost"
+        "localhost",
+        "77.88.8.8",
+        "1.1.1.1",
     ];
 
     public static readonly List<LanguageOption> LanguageOptions =
@@ -670,7 +665,6 @@ public class Global
 
     public static readonly List<string> OtherGeoUrls =
     [
-        @"https://raw.githubusercontent.com/Loyalsoldier/geoip/release/geoip-only-cn-private.dat",
         @"https://raw.githubusercontent.com/Loyalsoldier/geoip/release/Country.mmdb",
         @"https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb"
     ];
@@ -720,13 +714,10 @@ public class Global
     public static readonly Dictionary<string, List<string>> PredefinedHosts = new()
     {
         { "dns.google", ["8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"] },
-        { "dns.alidns.com", ["223.5.5.5", "223.6.6.6", "2400:3200::1", "2400:3200:baba::1"] },
         { "one.one.one.one", ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"] },
         { "1dot1dot1dot1.cloudflare-dns.com", ["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"] },
         { "cloudflare-dns.com", ["104.16.249.249", "104.16.248.249", "2606:4700::6810:f8f9", "2606:4700::6810:f9f9"] },
         { "dns.cloudflare.com", ["162.159.61.8", "172.64.41.8", "2a06:98c1:52::8", "2803:f800:53::8"] },
-        { "dot.pub", ["1.12.12.12", "120.53.53.53"] },
-        { "doh.pub", ["1.12.12.12", "120.53.53.53"] },
         { "dns.quad9.net", ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"] },
         { "dns.yandex.net", ["77.88.8.8", "77.88.8.1", "2a02:6b8::feed:0ff", "2a02:6b8:0:1::feed:0ff"] },
         { "dns.sb", ["45.11.45.11", "185.222.222.222", "2a09::", "2a11::"] },

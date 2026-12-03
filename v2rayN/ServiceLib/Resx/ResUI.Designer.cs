@@ -4778,6 +4778,18 @@ namespace ServiceLib.Resx {
                 return ResourceManager.GetString("TbSettingsSpeedTestTimeout", resourceCulture);
             }
         }
+
+        public static string SpeedTestInvalidFile {
+            get {
+                return ResourceManager.GetString("SpeedTestInvalidFile", resourceCulture);
+            }
+        }
+
+        public static string SpeedTestDownloadFailed {
+            get {
+                return ResourceManager.GetString("SpeedTestDownloadFailed", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 Speed Test URL 的本地化字符串。

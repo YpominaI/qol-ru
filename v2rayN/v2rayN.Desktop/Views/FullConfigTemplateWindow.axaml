@@ -38,7 +38,7 @@
         <TabControl HorizontalContentAlignment="Stretch">
             <TabItem HorizontalAlignment="Left" Header="{x:Static resx:ResUI.TbRayFullConfigTemplate}">
                 <DockPanel Margin="{StaticResource Margin4}">
-                    <Grid DockPanel.Dock="Top" RowDefinitions="Auto,Auto,Auto">
+                    <Grid DockPanel.Dock="Top" RowDefinitions="Auto,Auto">
 
                         <TextBlock
                             Grid.Row="0"
@@ -47,16 +47,7 @@
                             Text="{x:Static resx:ResUI.TbFullConfigTemplateDesc}"
                             TextWrapping="Wrap" />
 
-                        <TextBlock
-                            Grid.Row="1"
-                            Margin="{StaticResource Margin4}"
-                            VerticalAlignment="Center">
-                            <HyperlinkButton Classes="WithIcon" Click="linkFullConfigTemplateDoc_Click">
-                                <TextBlock Text="{x:Static resx:ResUI.TbRayFullConfigTemplateDesc}" />
-                            </HyperlinkButton>
-                        </TextBlock>
-
-                        <StackPanel Grid.Row="2" Orientation="Horizontal">
+                        <StackPanel Grid.Row="1" Orientation="Horizontal">
                             <TextBlock
                                 Margin="{StaticResource Margin4}"
                                 VerticalAlignment="Center"
@@ -116,7 +107,7 @@
             </TabItem>
             <TabItem HorizontalAlignment="Left" Header="{x:Static resx:ResUI.TbSBFullConfigTemplate}">
                 <DockPanel Margin="{StaticResource Margin4}">
-                    <Grid DockPanel.Dock="Top" RowDefinitions="Auto,Auto,Auto">
+                    <Grid DockPanel.Dock="Top" RowDefinitions="Auto,Auto">
 
                         <TextBlock
                             Grid.Row="0"
@@ -125,16 +116,7 @@
                             Text="{x:Static resx:ResUI.TbFullConfigTemplateDesc}"
                             TextWrapping="Wrap" />
 
-                        <TextBlock
-                            Grid.Row="1"
-                            Margin="{StaticResource Margin4}"
-                            VerticalAlignment="Center">
-                            <HyperlinkButton Classes="WithIcon" Click="linkFullConfigTemplateDoc_Click">
-                                <TextBlock Text="{x:Static resx:ResUI.TbSBFullConfigTemplateDesc}" />
-                            </HyperlinkButton>
-                        </TextBlock>
-
-                        <StackPanel Grid.Row="2" Orientation="Horizontal">
+                        <StackPanel Grid.Row="1" Orientation="Horizontal">
                             <TextBlock
                                 Margin="{StaticResource Margin4}"
                                 VerticalAlignment="Center"

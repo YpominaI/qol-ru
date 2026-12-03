@@ -4,6 +4,8 @@ namespace v2rayN.Desktop.Views;
 
 public partial class SubEditWindow : WindowBase<SubEditViewModel>
 {
+    private bool _initializingSubscriptionColor = true;
+
     public SubEditWindow()
     {
         InitializeComponent();
@@ -40,6 +42,41 @@ public partial class SubEditWindow : WindowBase<SubEditViewModel>
 
     private void Window_Loaded(object? sender, RoutedEventArgs e)
     {
+        if (ViewModel?.SelectedSource.DisplayColor is { Length: 7 } value && value[0] == '#'
+            && Color.TryParse(value, out var color))
+        {
+            subscriptionColorPicker.Color = color;
+        }
+        else
+        {
+            ClearSubscriptionColor(null, e);
+        }
+        _initializingSubscriptionColor = false;
         txtRemarks.Focus();
+    }
+
+    private void SubscriptionColorChanged(object? sender, ColorChangedEventArgs e)
+    {
+        if (_initializingSubscriptionColor || ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        var color = e.NewColor;
+        viewModel.SelectedSource.DisplayColor = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        subscriptionColorPicker.ClearValue(ColorPicker.ContentProperty);
+    }
+
+    private void ClearSubscriptionColor(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } viewModel)
+        {
+            viewModel.SelectedSource.DisplayColor = null;
+        }
+
+        _initializingSubscriptionColor = true;
+        subscriptionColorPicker.Color = Color.FromRgb(127, 127, 127);
+        subscriptionColorPicker.Content = Resources["EmptySubscriptionColorPreview"];
+        _initializingSubscriptionColor = false;
     }
 }

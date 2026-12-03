@@ -1,3 +1,4 @@
+using ServiceLib.Handler.SysProxy;
 using v2rayN.Desktop.Common;
 using v2rayN.Desktop.Manager;
 
@@ -13,6 +14,20 @@ internal class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            if (args is [WindowsProxyCleanup.WatchArgument, var pid, var ticks])
+            {
+                if (int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var owner) && owner > 0
+                    && long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out var startedAt) && startedAt > 0)
+                {
+                    WindowsProxyCleanup.Watch(owner, startedAt);
+                }
+                return;
+            }
+            WindowsProxyCleanup.LaunchWatcher = true;
+        }
+
         if (OnStartup(args) == false)
         {
             Environment.Exit(0);

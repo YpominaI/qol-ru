@@ -92,4 +92,9 @@ public partial class StatusBarView : ReactiveUserControl<StatusBarViewModel>
     {
         ViewModel?.TestServerAvailability();
     }
+
+    private void ZapretSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        ViewModel?.ZapretSettingsRequested.Publish();
+    }
 }

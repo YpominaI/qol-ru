@@ -21,41 +21,34 @@
                 <TextBlock x:Name="txtSpeedDirectDisplay" HorizontalAlignment="Right" />
             </StackPanel>
 
-            <StackPanel
-                Margin="{StaticResource MarginLr8}"
-                VerticalAlignment="Center"
-                DockPanel.Dock="Left">
-                <TextBlock x:Name="txtInboundDisplay" />
-                <Border Margin="1" />
-                <TextBlock x:Name="txtInboundLanDisplay" />
-            </StackPanel>
+            <WrapPanel>
+                <StackPanel Margin="{StaticResource MarginLr8}" VerticalAlignment="Center">
+                    <TextBlock x:Name="txtInboundDisplay" />
+                    <Border Margin="1" />
+                    <TextBlock x:Name="txtInboundLanDisplay" />
+                </StackPanel>
 
-            <StackPanel
-                x:Name="spEnableTun"
-                Margin="{StaticResource MarginLr8}"
-                VerticalAlignment="Center"
-                DockPanel.Dock="Left"
-                Orientation="Horizontal">
-                <TextBlock
+                <StackPanel
+                    x:Name="spEnableTun"
                     Margin="{StaticResource MarginLr8}"
                     VerticalAlignment="Center"
-                    Text="{x:Static resx:ResUI.TbEnableTunAs}" />
-                <ToggleSwitch
-                    x:Name="togEnableTun"
-                    Margin="{StaticResource Margin4}"
-                    HorizontalAlignment="Center"
-                    Theme="{DynamicResource SimpleToggleSwitch}" />
-            </StackPanel>
+                    Orientation="Horizontal">
+                    <TextBlock
+                        Margin="{StaticResource MarginLr8}"
+                        VerticalAlignment="Center"
+                        Text="{x:Static resx:ResUI.TbEnableTunAs}" />
+                    <ToggleSwitch
+                        x:Name="togEnableTun"
+                        Margin="{StaticResource Margin4}"
+                        HorizontalAlignment="Center"
+                        Theme="{DynamicResource SimpleToggleSwitch}" />
+                </StackPanel>
 
-            <StackPanel
-                Margin="{StaticResource MarginLr8}"
-                VerticalAlignment="Center"
-                DockPanel.Dock="Left"
-                Orientation="Horizontal">
                 <ComboBox
                     x:Name="cmbSystemProxy"
                     Width="160"
                     Margin="{StaticResource MarginLr8}"
+                    VerticalAlignment="Center"
                     ToolTip.Tip="{x:Static resx:ResUI.menuSystemproxy}">
                     <ComboBoxItem Content="{x:Static resx:ResUI.menuSystemProxyClear}" />
                     <ComboBoxItem Content="{x:Static resx:ResUI.menuSystemProxySet}" />
@@ -63,20 +56,36 @@
                     <ComboBoxItem Content="{x:Static resx:ResUI.menuSystemProxyPac}" />
                 </ComboBox>
 
-                <ComboBox
-                    x:Name="cmbRoutings2"
-                    Width="160"
-                    Margin="{StaticResource MarginLr8}"
-                    DisplayMemberBinding="{Binding Remarks}"
-                    ItemsSource="{Binding RoutingItems}"
-                    ToolTip.Tip="{x:Static resx:ResUI.menuRouting}" />
-            </StackPanel>
+                <StackPanel Width="232" Margin="{StaticResource MarginLr8}" VerticalAlignment="Center">
+                    <ComboBox
+                        x:Name="cmbRoutings2"
+                        HorizontalAlignment="Stretch"
+                        DisplayMemberBinding="{Binding DisplayName}"
+                        ItemsSource="{Binding RoutingItems}">
+                        <ToolTip.Tip>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding SelectedRouting.Remarks, FallbackValue={x:Static resx:ResUI.menuRouting}}" />
+                                <TextBlock
+                                    IsVisible="{Binding SelectedRouting.LocalRulesStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Text="{Binding SelectedRouting.LocalRulesStatus}" />
+                            </StackPanel>
+                        </ToolTip.Tip>
+                    </ComboBox>
+                    <HyperlinkButton
+                        x:Name="linkZapretSettings"
+                        Padding="0,3"
+                        Click="ZapretSettings_Click"
+                        Content="Настроить zapret для TUN"
+                        FontWeight="SemiBold"
+                        IsVisible="{Binding !BlIsNonWindows, FallbackValue=False}" />
+                </StackPanel>
 
-            <StackPanel Margin="{StaticResource MarginLr8}" VerticalAlignment="Center">
-                <TextBlock x:Name="txtRunningServerDisplay" />
-                <Border Margin="1" />
-                <TextBlock x:Name="txtRunningInfoDisplay" />
-            </StackPanel>
+                <StackPanel Margin="{StaticResource MarginLr8}" VerticalAlignment="Center">
+                    <TextBlock x:Name="txtRunningServerDisplay" TextTrimming="CharacterEllipsis" />
+                    <Border Margin="1" />
+                    <TextBlock x:Name="txtRunningInfoDisplay" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </WrapPanel>
         </DockPanel>
     </Grid>
 </UserControl>

@@ -42,6 +42,63 @@ public static class ProxySettingWindows
         return SetProxy(null, null, 1);
     }
 
+    public static void UnsetMatchingProxy(string endpoint, int type)
+    {
+        ClearConnectionIfMatching(null, endpoint, type);
+        foreach (var connection in EnumerateRasEntries())
+        {
+            ClearConnectionIfMatching(connection, endpoint, type);
+        }
+    }
+
+    private static void ClearConnectionIfMatching(string? connection, string endpoint, int type)
+    {
+        var option = type == 4 ? PerConnOption.INTERNET_PER_CONN_AUTOCONFIG_URL
+            : PerConnOption.INTERNET_PER_CONN_PROXY_SERVER;
+        var size = Marshal.SizeOf<InternetConnectionOption>();
+        var options = Marshal.AllocCoTaskMem(size * 2);
+        var list = new InternetPerConnOptionList
+        {
+            dwSize = Marshal.SizeOf<InternetPerConnOptionList>(),
+            szConnection = connection == null ? nint.Zero : Marshal.StringToHGlobalUni(connection),
+            dwOptionCount = 2,
+            options = options,
+        };
+        Marshal.StructureToPtr(new InternetConnectionOption { m_Option = PerConnOption.INTERNET_PER_CONN_FLAGS }, options, false);
+        Marshal.StructureToPtr(new InternetConnectionOption { m_Option = option }, options + size, false);
+        var endpointPtr = nint.Zero;
+        try
+        {
+            var length = list.dwSize;
+            var success = NativeMethods.InternetQueryOption(nint.Zero,
+                InternetOption.INTERNET_OPTION_PER_CONNECTION_OPTION, ref list, ref length);
+            endpointPtr = Marshal.PtrToStructure<InternetConnectionOption>(options + size).m_Value.m_StringPtr;
+            if (!success)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            }
+            var flags = Marshal.PtrToStructure<InternetConnectionOption>(options).m_Value.m_Int;
+            var current = Marshal.PtrToStringUni(endpointPtr);
+            if (IsMatchingProxy(flags, current, endpoint, type))
+            {
+                SetConnectionProxy(connection, null, null, 1);
+            }
+        }
+        finally
+        {
+            if (endpointPtr != nint.Zero)
+            {
+                NativeMethods.GlobalFree(endpointPtr);
+            }
+            Marshal.FreeHGlobal(list.szConnection);
+            Marshal.FreeCoTaskMem(options);
+        }
+    }
+
+    internal static bool IsMatchingProxy(int flags, string? current, string endpoint, int type) =>
+        flags == (type | (int)PerConnFlags.PROXY_TYPE_DIRECT)
+        && string.Equals(current, endpoint, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Set system proxy settings
     /// </summary>
@@ -346,6 +403,14 @@ public static class ProxySettingWindows
         [DllImport("WinInet.dll", SetLastError = true, CharSet = CharSet.Auto)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool InternetSetOption(nint hInternet, InternetOption dwOption, nint lpBuffer, int dwBufferLength);
+
+        [DllImport("wininet.dll", EntryPoint = "InternetQueryOptionW", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool InternetQueryOption(nint hInternet, InternetOption dwOption,
+            ref InternetPerConnOptionList lpBuffer, ref int dwBufferLength);
+
+        [DllImport("kernel32.dll")]
+        public static extern nint GlobalFree(nint handle);
 
         [DllImport("Rasapi32.dll", CharSet = CharSet.Auto)]
         public static extern uint RasEnumEntries(

@@ -25,7 +25,7 @@ public static class SysProxyHandler
             {
                 case ESysProxyType.ForcedChange when Utils.IsWindows():
                     var (strProxy, strExceptions) = GetWindowsProxyString(config, port);
-                    ProxySettingWindows.SetProxy(strProxy, strExceptions, 2);
+                    WindowsProxyCleanup.SetProxy(config.SystemProxyItem, strProxy, strExceptions, 2);
                     break;
 
                 case ESysProxyType.ForcedChange when Utils.IsLinux():
@@ -40,6 +40,11 @@ public static class SysProxyHandler
 
                 case ESysProxyType.ForcedClear when Utils.IsWindows():
                     ProxySettingWindows.UnsetProxy();
+                    WindowsProxyCleanup.Release(reset: false);
+                    break;
+
+                case ESysProxyType.Unchanged when Utils.IsWindows():
+                    WindowsProxyCleanup.Release(reset: false);
                     break;
 
                 case ESysProxyType.ForcedClear when Utils.IsLinux():
@@ -51,7 +56,7 @@ public static class SysProxyHandler
                     break;
 
                 case ESysProxyType.Pac when Utils.IsWindows():
-                    await SetWindowsProxyPac(port);
+                    await SetWindowsProxyPac(config.SystemProxyItem, port);
                     break;
             }
 
@@ -108,11 +113,11 @@ public static class SysProxyHandler
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task SetWindowsProxyPac(int port)
+    private static async Task SetWindowsProxyPac(SystemProxyItem settings, int port)
     {
         var portPac = AppManager.Instance.GetLocalPort(EInboundProtocol.pac);
         await _pacManager.Value.StartAsync(port, portPac);
         var strProxy = $"{Global.HttpProtocol}{Global.Loopback}:{portPac}/pac?t={DateTime.Now.Ticks}";
-        ProxySettingWindows.SetProxy(strProxy, "", 4);
+        WindowsProxyCleanup.SetProxy(settings, strProxy, "", 4);
     }
 }

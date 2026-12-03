@@ -70,7 +70,8 @@ public class GUIItem
     public bool EnableStatistics { get; set; }
     public bool DisplayRealTimeSpeed { get; set; }
     public bool KeepOlderDedupl { get; set; }
-    public int AutoUpdateInterval { get; set; }
+    public bool DeduplicateAfterSubscriptionUpdate { get; set; }
+    public int AutoUpdateInterval { get; set; } = 24;
     public int TrayMenuServersLimit { get; set; } = 20;
     public bool EnableHWA { get; set; } = false;
     public bool EnableLog { get; set; } = true;
@@ -104,6 +105,9 @@ public class UIItem
     public List<ColumnItem> MainColumnItem { get; set; }
     public List<WindowSizeItem> WindowSizeItem { get; set; }
     public bool HideColumnIpInfo { get; set; }
+    public bool ShowSubscriptionColors { get; set; } = true;
+    public bool ShowSubscriptionColorInName { get; set; }
+    public bool ShowSubscriptionColorInGroup { get; set; } = true;
 }
 
 [Serializable]
@@ -112,6 +116,9 @@ public class ConstItem
     public string? SubConvertUrl { get; set; }
     public string? GeoSourceUrl { get; set; }
     public string? SrsSourceUrl { get; set; }
+    public bool EnableRussianRulesCache { get; set; } = true;
+    public string? RussianRulesSource { get; set; }
+    public string? RussianRulesMirrors { get; set; }
     public string? RouteRulesTemplateSourceUrl { get; set; }
 }
 
@@ -156,14 +163,27 @@ public class TunModeItem
 [Serializable]
 public class SpeedTestItem
 {
+    public const string DefaultFallbackPingUrls = "https://www.gstatic.com/generate_204\n"
+        + "https://cp.cloudflare.com/generate_204\n"
+        + "http://www.msftconnecttest.com/connecttest.txt";
+
     public int SpeedTestTimeout { get; set; }
     public string SpeedTestUrl { get; set; }
     public string SpeedPingTestUrl { get; set; }
+    public bool EnableFallbackPingUrls { get; set; } = true;
+    public string? FallbackPingUrls { get; set; } = DefaultFallbackPingUrls;
     public int MixedConcurrencyCount { get; set; }
     public string IPAPIUrl { get; set; }
     public string UdpTestTarget { get; set; }
     public int? SpeedTestPageSize { get; set; }
     public int? SpeedTestDelayInterval { get; set; }
+    public bool ShowNodeCheckHistory { get; set; } = true;
+    public bool RecordNodeCheckHistory { get; set; } = true;
+    public int NodeCheckRecentCount { get; set; } = 20;
+    public int NodeCheckRetentionDays { get; set; } = 7;
+    public bool AutoSortAfterCheck { get; set; }
+    public bool SortChecksBySuccessRate { get; set; }
+    public bool HideFailedChecks { get; set; }
 }
 
 [Serializable]
@@ -180,6 +200,7 @@ public class ColumnItem
     public string Name { get; set; }
     public int Width { get; set; }
     public int Index { get; set; }
+    public bool? IsVisible { get; set; }
 }
 
 [Serializable]
@@ -222,6 +243,9 @@ public class ClashUIItem
 [Serializable]
 public class SystemProxyItem
 {
+    public bool EnableProxyExitCleanup { get; set; } = true;
+    public bool RecoverProxyOnStartup { get; set; } = true;
+    public bool LeaveProxyOnExit { get; set; }
     public ESysProxyType SysProxyType { get; set; }
     public string SystemProxyExceptions { get; set; }
     public bool NotProxyLocalAddress { get; set; } = true;

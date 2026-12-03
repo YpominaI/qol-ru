@@ -62,6 +62,8 @@ public class CoreManager
 
     /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
+    public bool HasRunningCore => _processService is { HasExited: false };
+
     public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
         if (mainContext == null)
@@ -69,6 +71,12 @@ public class CoreManager
             await UpdateFunc(false, ResUI.CheckServerSettings);
             return;
         }
+
+        (mainContext, preContext) = await ResolveRussianRoutingAsync(mainContext, preContext, HasRunningCore, async warning =>
+        {
+            await UpdateFunc(false, warning);
+            NoticeManager.Instance.Enqueue(warning);
+        });
 
         var node = mainContext.Node;
         var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
@@ -96,6 +104,7 @@ public class CoreManager
         await CoreStartPreService(preContext);
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
+        AppEvents.RussianRulesCacheChanged.Publish();
 
         if (_processService != null)
         {
@@ -103,14 +112,73 @@ public class CoreManager
         }
     }
 
+    internal static async Task<(CoreConfigContext Main, CoreConfigContext? Pre)> ResolveRussianRoutingAsync(
+        CoreConfigContext main, CoreConfigContext? pre, bool proxyAvailable, Func<string, Task> warn)
+    {
+        if (await PrepareRussianRulesAsync(main, proxyAvailable) && (pre == null || await PrepareRussianRulesAsync(pre, proxyAvailable)))
+        {
+            return (main, pre);
+        }
+
+        var fallback = RussianRoutingPresets.Fallback();
+        await warn($"«{main.RoutingItem?.Remarks ?? pre?.RoutingItem?.Remarks}» не применён: правила RUv1 недоступны. Используется штатная маршрутизация.");
+        // Both cores use the same routing for this run. Keep the saved selection.
+        return (main with { RoutingItem = fallback }, pre == null ? null : pre with { RoutingItem = fallback });
+    }
+
+    private static async Task<bool> PrepareRussianRulesAsync(CoreConfigContext context, bool proxyAvailable)
+    {
+        if (context.Node.ConfigType == EConfigType.Custom || !RussianRulesCache.IsRussianPreset(context.RoutingItem))
+        {
+            return true;
+        }
+
+        try
+        {
+            var settings = context.AppConfig;
+            if (context.RunCoreType == ECoreType.sing_box)
+            {
+                var draft = await CoreConfigHandler.GenerateClientConfig(context, null);
+                var config = draft.Success ? JsonUtils.Deserialize<SingboxConfig>(draft.Data?.ToString()) : null;
+                var missing = (config?.route?.rule_set ?? [])
+                    .Where(rule => rule.type == "remote" && rule.http_client == Global.SingboxSrsDownloadHttpClientTag)
+                    .Select(rule => rule.tag).Where(RussianRulesCache.IsGeoTag).OfType<string>().ToArray();
+                if (settings.ConstItem.EnableRussianRulesCache && missing.Length > 0)
+                {
+                    missing = await RussianRulesCache.EnsureAsync(settings, missing, null, proxyAvailable, allowDirect: !proxyAvailable);
+                    AppEvents.RussianRulesCacheChanged.Publish();
+                }
+                if (config != null && missing.Length == 0)
+                {
+                    return true;
+                }
+            }
+            else if (await RussianGeoData.EnsureAsync(settings, RussianRulesCache.GetPresetTags(context.RoutingItem!), proxyAvailable))
+            {
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog("RUv1", ex);
+        }
+
+        return false;
+    }
+
     public async Task<ProcessService?> LoadCoreConfigSpeedtest(List<ServerTestItem> selecteds)
     {
+        foreach (var item in selecteds)
+        {
+            item.AllowTest = false;
+            item.Port = item.Profile.Port;
+        }
         var coreType = selecteds.FirstOrDefault()?.CoreType == ECoreType.sing_box ? ECoreType.sing_box : ECoreType.Xray;
         var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
         var configPath = Utils.GetBinConfigPath(fileName);
         var result = await CoreConfigHandler.GenerateClientSpeedtestConfig(_config, configPath, selecteds, coreType);
         await UpdateFunc(false, result.Msg);
-        if (result.Success != true)
+        if (result.Success != true || !selecteds.Any(item => item.AllowTest))
         {
             return null;
         }
@@ -141,6 +209,7 @@ public class CoreManager
 
         var coreType = context.RunCoreType;
         var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
+        testItem.AllowTest = true;
         return await RunProcess(coreInfo, fileName, true, false);
     }
 
@@ -353,8 +422,9 @@ public class CoreManager
 
         await Task.Delay(100);
 
-        if (procService is null or { HasExited: true })
+        if (procService.HasExited)
         {
+            procService.Dispose();
             throw new Exception(ResUI.FailedToRunCore);
         }
         AddProcessJob(procService.Handle);

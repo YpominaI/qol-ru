@@ -402,3 +402,21 @@ FodyWeavers.xsd
 # JetBrains Rider
 .idea/
 *.sln.iml
+
+# Local Windows packages and v2rayN data
+*.zip
+guiConfigs/
+guiLogs/
+guiTemps/
+guiBackups/
+binConfigs/
+backups/
+*.db
+*.db3
+*.ldb
+*.sqlite
+*.sqlite3
+*.db-*
+*.db3-*
+*.sqlite-*
+*.sqlite3-*

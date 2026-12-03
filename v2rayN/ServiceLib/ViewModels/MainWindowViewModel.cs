@@ -318,6 +318,11 @@ public partial class MainWindowViewModel : MyReactiveObject
             .ObserveOn(RxSchedulers.MainThreadScheduler)
             .SubscribeAsync(async blProxy => await UpdateSubscriptionProcess("", blProxy));
 
+        StatusBarViewModel.ZapretSettingsRequested
+            .AsObservable()
+            .ObserveOn(RxSchedulers.MainThreadScheduler)
+            .SubscribeAsync(async _ => await OptionSettingAsync(openZapretSettings: true));
+
         _ = Init();
     }
 
@@ -585,9 +590,9 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     #region Setting
 
-    private async Task OptionSettingAsync()
+    private async Task OptionSettingAsync(bool openZapretSettings = false)
     {
-        var settingViewModel = new OptionSettingViewModel();
+        var settingViewModel = new OptionSettingViewModel { OpenZapretSettings = openZapretSettings };
         var ret = await AppManager.Instance.WindowDialog.ShowDialogAsync(settingViewModel);
         if (ret == true)
         {
@@ -595,6 +600,8 @@ public partial class MainWindowViewModel : MyReactiveObject
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
                 await StatusBarViewModel.InboundDisplayStatus();
+                await StatusBarViewModel.RefreshRoutingsMenu();
+                await ProfilesViewModel.RefreshServers();
             });
             await Reload();
         }
@@ -718,7 +725,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                     return;
                 }
 
-                await ProfilesViewModel.SetSpeedTestResult(new()
+                ProfilesViewModel.SetSpeedTestResult(new()
                 {
                     IndexId = profileItem.IndexId,
                     IpInfo = result.Ip,
@@ -792,7 +799,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         });
 
         await ConfigHandler.SaveConfig(_config);
-        await new UpdateService(_config, UpdateTaskHandler).UpdateGeoFileAll();
+        await new UpdateService(_config, UpdateTaskHandler).UpdateGeoFileAll(refreshRussianCache: true);
         await Reload();
     }
 

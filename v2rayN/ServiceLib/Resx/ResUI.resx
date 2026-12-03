@@ -954,6 +954,12 @@
   <data name="TbSettingsFontSize" xml:space="preserve">
     <value>Font Size</value>
   </data>
+  <data name="SpeedTestInvalidFile" xml:space="preserve">
+    <value>No usable test file</value>
+  </data>
+  <data name="SpeedTestDownloadFailed" xml:space="preserve">
+    <value>Download failed</value>
+  </data>
   <data name="TbSettingsSpeedTestTimeout" xml:space="preserve">
     <value>Speed Test Single Timeout Value</value>
   </data>

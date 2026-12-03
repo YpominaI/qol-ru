@@ -60,6 +60,11 @@ public partial class CoreConfigV2rayService
                         }
 
                         var item2 = JsonUtils.Deserialize<RulesItem4Ray>(JsonUtils.Serialize(item));
+                        if (item2 is not null && _russianGeoReferences.Count > 0)
+                        {
+                            item2.ip = item2.ip?.Select(value => _russianGeoReferences.GetValueOrDefault(value, value)).ToList();
+                            item2.domain = item2.domain?.Select(value => _russianGeoReferences.GetValueOrDefault(value, value)).ToList();
+                        }
                         GenRoutingUserRule(item2);
                     }
                 }

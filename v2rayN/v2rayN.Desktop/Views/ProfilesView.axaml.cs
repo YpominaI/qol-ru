@@ -1,3 +1,4 @@
+using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 using DialogHostAvalonia;
 using v2rayN.Desktop.Common;
@@ -8,6 +9,25 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
 {
     private static Config _config;
     private static readonly string _tag = "ProfilesView";
+    private readonly ContextMenu _columnMenu = new() { Placement = PlacementMode.Pointer };
+    private static readonly Dictionary<string, string> ColumnLabels = new()
+    {
+        ["ConfigType"] = "Тип",
+        ["Remarks"] = "Название",
+        ["Address"] = "Адрес",
+        ["Port"] = "Порт",
+        ["Network"] = "Транспорт",
+        ["StreamSecurity"] = "TLS",
+        ["SubRemarks"] = "Группа подписки",
+        ["DelayVal"] = "Задержка",
+        ["NodeCheckHistory"] = "Успехи",
+        ["SpeedVal"] = "Скорость",
+        ["IpInfo"] = "Информация об IP",
+        ["TodayUp"] = "Отправлено сегодня",
+        ["TodayDown"] = "Получено сегодня",
+        ["TotalUp"] = "Всего отправлено",
+        ["TotalDown"] = "Всего получено",
+    };
 
     public ProfilesView()
     {
@@ -23,6 +43,7 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         lstProfiles.DoubleTapped += LstProfiles_DoubleTapped;
         lstProfiles.LoadingRow += LstProfiles_LoadingRow;
         lstProfiles.Sorting += LstProfiles_Sorting;
+        lstProfiles.AddHandler(ContextRequestedEvent, LstProfiles_ContextRequested, RoutingStrategies.Tunnel);
         if (_config.UiItem.EnableDragDropSort)
         {
             lstProfiles.SetValue(DragDrop.AllowDropProperty, true);
@@ -161,12 +182,16 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
     {
         e.Handled = true;
 
-        if (ViewModel != null && e.Column?.Tag?.ToString() != null)
+        var columnName = e.Column?.Tag?.ToString();
+        if (ViewModel != null && columnName != null)
         {
-            await ViewModel.SortServer(e.Column.Tag.ToString());
+            await ViewModel.SortServer(columnName);
         }
 
-        e.Handled = false;
+        if (columnName != nameof(EServerColName.NodeCheckHistory))
+        {
+            e.Handled = false;
+        }
     }
 
     #region Event
@@ -184,6 +209,7 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
 
     public void RefreshServersBiz()
     {
+        ApplyColumnVisibility();
         if (lstProfiles.SelectedIndex >= 0)
         {
             lstProfiles.ScrollIntoView(lstProfiles.SelectedItem, null);
@@ -364,42 +390,112 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
 
     #region UI
 
+    private bool IsColumnAllowed(string name) => name switch
+    {
+        "IpInfo" => _config.SpeedTestItem.IPAPIUrl.IsNotEmpty() && !_config.UiItem.HideColumnIpInfo,
+        "TodayUp" or "TodayDown" or "TotalUp" or "TotalDown" => _config.GuiItem.EnableStatistics,
+        _ => true,
+    };
+
+    private void ApplyColumnVisibility()
+    {
+        foreach (var column in lstProfiles.Columns)
+        {
+            if (column.Tag is not string name)
+            {
+                continue;
+            }
+
+            var saved = _config.UiItem.MainColumnItem.FirstOrDefault(item => item.Name == name);
+            var visible = name switch
+            {
+                "Remarks" => true,
+                "IpInfo" or "TodayUp" or "TodayDown" or "TotalUp" or "TotalDown" => saved?.IsVisible ?? true,
+                _ => saved?.IsVisible ?? (saved is null || saved.Width >= 0),
+            };
+            visible &= IsColumnAllowed(name);
+            if (!column.IsVisible && visible && saved?.Width > 0)
+            {
+                column.Width = new DataGridLength(saved.Width, DataGridLengthUnitType.Pixel);
+            }
+            column.IsVisible = visible;
+        }
+    }
+
+    private void LstProfiles_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (!e.TryGetPosition(lstProfiles, out _) || e.Source is not Visual source ||
+            source.FindAncestorOfType<DataGridColumnHeader>(includeSelf: true) is not { } header)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _columnMenu.Items.Clear();
+        var columns = new MenuItem { Header = "Столбцы" };
+        foreach (var column in lstProfiles.Columns.OrderBy(column => column.DisplayIndex))
+        {
+            if (column.Tag is not string name || !ColumnLabels.TryGetValue(name, out var label) || !IsColumnAllowed(name))
+            {
+                continue;
+            }
+
+            var item = new MenuItem
+            {
+                Header = label,
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = column.IsVisible,
+                IsEnabled = name != "Remarks",
+            };
+            item.Click += async (_, _) => await SetColumnVisibilityAsync(name, item.IsChecked);
+            columns.Items.Add(item);
+        }
+        _columnMenu.Items.Add(columns);
+        var reset = new MenuItem { Header = "Сбросить столбцы" };
+        reset.Click += async (_, _) => await ResetColumnsAsync();
+        _columnMenu.Items.Add(reset);
+        _columnMenu.Open(header);
+    }
+
+    private async Task SetColumnVisibilityAsync(string name, bool visible)
+    {
+        StorageUI();
+        _config.UiItem.MainColumnItem.First(item => item.Name == name).IsVisible = visible;
+        ApplyColumnVisibility();
+        await ConfigHandler.SaveConfig(_config);
+    }
+
+    private async Task ResetColumnsAsync()
+    {
+        StorageUI();
+        var displayIndex = 0;
+        foreach (var column in lstProfiles.Columns)
+        {
+            var saved = _config.UiItem.MainColumnItem.First(item => Equals(column.Tag, item.Name));
+            saved.IsVisible = true;
+            saved.Index = column.DisplayIndex = displayIndex++;
+        }
+        ApplyColumnVisibility();
+        await ConfigHandler.SaveConfig(_config);
+    }
+
     private void RestoreUI()
     {
         try
         {
-            var lvColumnItem = _config.UiItem.MainColumnItem.OrderBy(t => t.Index).ToList();
-            var displayIndex = 0;
-            foreach (var item in lvColumnItem)
+            var columns = lstProfiles.Columns.Select((column, index) =>
+                (Column: column, DefaultIndex: index, Saved: _config.UiItem.MainColumnItem.FirstOrDefault(item => Equals(column.Tag, item.Name))))
+                .OrderBy(item => item.Saved?.Index ?? item.DefaultIndex).ToList();
+            for (var index = 0; index < columns.Count; index++)
             {
-                foreach (var item2 in lstProfiles.Columns)
+                var (column, _, saved) = columns[index];
+                if (saved?.Width > 0)
                 {
-                    if (item2.Tag == null)
-                    {
-                        continue;
-                    }
-                    if (item2.Tag.Equals(item.Name))
-                    {
-                        if (item.Width < 0)
-                        {
-                            item2.IsVisible = false;
-                        }
-                        else
-                        {
-                            item2.Width = new DataGridLength(item.Width, DataGridLengthUnitType.Pixel);
-                            item2.DisplayIndex = displayIndex++;
-                        }
-                        if (item.Name.StartsWith("to", StringComparison.CurrentCultureIgnoreCase))
-                        {
-                            item2.IsVisible = _config.GuiItem.EnableStatistics;
-                        }
-                        if (item.Name.Equals("IpInfo", StringComparison.CurrentCultureIgnoreCase))
-                        {
-                            item2.IsVisible = _config.SpeedTestItem.IPAPIUrl.IsNotEmpty() && !_config.UiItem.HideColumnIpInfo;
-                        }
-                    }
+                    column.Width = new DataGridLength(saved.Width, DataGridLengthUnitType.Pixel);
                 }
+                column.DisplayIndex = index;
             }
+            ApplyColumnVisibility();
         }
         catch (Exception ex)
         {
@@ -418,11 +514,20 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
                 {
                     continue;
                 }
+                var name = (string)item2.Tag;
+                var saved = _config.UiItem.MainColumnItem.FirstOrDefault(item => item.Name == name);
                 lvColumnItem.Add(new()
                 {
-                    Name = (string)item2.Tag,
-                    Width = (int)(item2.IsVisible == true ? item2.ActualWidth : -1),
-                    Index = item2.DisplayIndex
+                    Name = name,
+                    Width = item2.IsVisible && item2.ActualWidth > 0 ? (int)item2.ActualWidth
+                        : saved?.Width > 0 ? saved.Width : item2.Width.IsAbsolute ? (int)item2.Width.Value : 0,
+                    Index = item2.DisplayIndex,
+                    IsVisible = name switch
+                    {
+                        "Remarks" => true,
+                        _ when !IsColumnAllowed(name) => saved?.IsVisible,
+                        _ => item2.IsVisible,
+                    },
                 });
             }
             _config.UiItem.MainColumnItem = lvColumnItem;

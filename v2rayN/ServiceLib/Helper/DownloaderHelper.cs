@@ -54,7 +54,11 @@ public class DownloaderHelper
         return await reader.ReadToEndAsync(cancellationToken);
     }
 
-    public async Task DownloadDataAsync4Speed(IWebProxy webProxy, string url, Action<string> onProgress, CancellationToken cancellationToken = default)
+    private const int MinimumSpeedSampleBytes = 64 * 1024;
+    internal const string SpeedTestUserAgent = "v2rayN";
+
+    public async Task DownloadDataAsync4Speed(IWebProxy webProxy, string url, Func<decimal, Task> onProgress,
+        CancellationToken cancellationToken = default)
     {
         if (url.IsNullOrEmpty())
         {
@@ -66,56 +70,52 @@ public class DownloaderHelper
             ConnectTimeout = GetConnectTimeoutMs(true),
             Proxy = webProxy
         };
-        var downloadOpt = new DownloadConfiguration()
+        using var client = new HttpClient(GetSocketsHttpHandler(requestConfiguration));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(SpeedTestUserAgent);
+        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var contentType = response.Content.Headers.ContentType?.MediaType;
+        if (string.Equals(contentType, "text/html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(contentType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase)
+            || response.Content.Headers.ContentLength is < MinimumSpeedSampleBytes)
         {
-            MaxTryAgainOnFailure = 2,
-            RequestConfiguration = requestConfiguration,
-            CustomHttpMessageHandlerFactory = () => GetSocketsHttpHandler(requestConfiguration),
-        };
+            throw new InvalidDataException(ResUI.SpeedTestInvalidFile);
+        }
 
-        var lastUpdateTime = DateTime.Now;
-        var hasValue = false;
-        double maxSpeed = 0;
-        await using var downloader = new Downloader.DownloadService(downloadOpt);
-
-        downloader.DownloadProgressChanged += (sender, value) =>
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var buffer = new byte[64 * 1024];
+        var interval = Stopwatch.StartNew();
+        long bytes = 0;
+        decimal maxSpeed = 0;
+        try
         {
-            if (!(value.BytesPerSecondSpeed > 0))
+            int count;
+            while ((count = await stream.ReadAsync(buffer, cancellationToken)) > 0)
             {
-                return;
+                bytes += count;
+                if (bytes >= MinimumSpeedSampleBytes && interval.Elapsed >= TimeSpan.FromSeconds(1))
+                {
+                    maxSpeed = Math.Max(maxSpeed, Rate());
+                    await onProgress(maxSpeed);
+                    bytes = 0;
+                    interval.Restart();
+                }
             }
-            hasValue = true;
-            if (value.BytesPerSecondSpeed > maxSpeed)
-            {
-                maxSpeed = value.BytesPerSecondSpeed;
-            }
-
-            var ts = DateTime.Now - lastUpdateTime;
-            if (ts.TotalMilliseconds >= 1000)
-            {
-                lastUpdateTime = DateTime.Now;
-                var speed = (maxSpeed / 1000 / 1000).ToString("#0.0");
-                onProgress.Invoke(speed);
-            }
-        };
-        downloader.DownloadFileCompleted += (sender, value) =>
+        }
+        finally
         {
-            if (hasValue && maxSpeed > 0)
+            if (maxSpeed == 0 && bytes >= MinimumSpeedSampleBytes)
             {
-                var finalSpeed = (maxSpeed / 1000 / 1000).ToString("#0.0");
-                onProgress.Invoke(finalSpeed);
+                maxSpeed = Rate();
+                await onProgress(maxSpeed);
             }
-            else if (value.Error != null)
-            {
-                onProgress.Invoke(value.Error?.Message);
-            }
-            else
-            {
-                onProgress.Invoke("0");
-            }
-        };
-        //progress.Invoke("......");
-        await using var stream = await downloader.DownloadFileTaskAsync(address: url, cancellationToken);
+        }
+        if (maxSpeed == 0)
+        {
+            throw new InvalidDataException(ResUI.SpeedTestInvalidFile);
+        }
+
+        decimal Rate() => bytes / Math.Max(0.001m, (decimal)interval.Elapsed.TotalSeconds) / 1_000_000;
     }
 
     public async Task DownloadFileAsync(IWebProxy? webProxy, FileDownloadRequest request, Action<FileDownloadState> onProgress, CancellationToken cancellationToken = default)

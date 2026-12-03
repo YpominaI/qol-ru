@@ -13,6 +13,7 @@ public partial class StatusBarViewModel : MyReactiveObject
 
     public EventChannel<string> SetDefaultServerRequested { get; } = new();
     public EventChannel<RxVoid> ReloadRequested { get; } = new();
+    public EventChannel<RxVoid> ZapretSettingsRequested { get; } = new();
     public EventChannel<RxVoid> AddServerViaScanRequested { get; } = new();
     public EventChannel<RxVoid> AddServerViaClipboardRequested { get; } = new();
 
@@ -126,6 +127,8 @@ public partial class StatusBarViewModel : MyReactiveObject
         this.WhenAnyValue(x => x.SelectedRouting)
             .Where(y => y != null && !y.Remarks.IsNullOrEmpty())
             .SubscribeAsync(async _ => await RoutingSelectedChangedAsync());
+        AppEvents.RussianRulesCacheChanged.AsObservable().ObserveOn(RxSchedulers.MainThreadScheduler)
+            .SubscribeAsync(async _ => await RefreshRoutingsMenu());
 
         this.WhenAnyValue(x => x.SelectedServer)
             .Where(y => y != null && !y.Text.IsNullOrEmpty())
@@ -317,6 +320,12 @@ public partial class StatusBarViewModel : MyReactiveObject
 
     public async Task<AvailabilityCheckResult?> TestServerAvailability()
     {
+        if (!CoreManager.Instance.HasRunningCore)
+        {
+            await TestServerAvailabilitySub(string.Empty);
+            return null;
+        }
+
         var item = await ConfigHandler.GetDefaultServer(_config);
         if (item == null)
         {

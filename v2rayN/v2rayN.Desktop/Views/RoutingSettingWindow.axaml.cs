@@ -109,12 +109,12 @@ public partial class RoutingSettingWindow : WindowBase<RoutingSettingViewModel>
 
     private void linkdomainStrategy_Click(object? sender, RoutedEventArgs e)
     {
-        ProcUtils.ProcessStart("https://xtls.github.io/config/routing.html");
+        ProcUtils.ProcessStart("https://xtls.github.io/en/config/routing.html");
     }
 
     private void linkdomainStrategy4Singbox_Click(object? sender, RoutedEventArgs e)
     {
-        ProcUtils.ProcessStart("https://sing-box.sagernet.org/zh/configuration/route/rule_action/#strategy");
+        ProcUtils.ProcessStart("https://sing-box.sagernet.org/configuration/route/rule_action/#strategy");
     }
 
     private void Window_Loaded(object? sender, RoutedEventArgs e)

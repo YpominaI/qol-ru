@@ -7,6 +7,7 @@ public class SubItem
     public string Id { get; set; }
 
     public string Remarks { get; set; }
+    public string? DisplayColor { get; set; }
 
     public string Url { get; set; }
 

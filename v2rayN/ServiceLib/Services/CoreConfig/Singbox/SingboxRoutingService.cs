@@ -237,7 +237,7 @@ public partial class CoreConfigSingboxService
 
             var domainStrategy = _config.RoutingBasicItem.DomainStrategy4Singbox.NullIfEmpty();
             var routing = context.RoutingItem;
-            if (routing.DomainStrategy4Singbox.IsNotEmpty())
+            if (routing?.DomainStrategy4Singbox.IsNotEmpty() == true)
             {
                 domainStrategy = routing.DomainStrategy4Singbox;
             }
@@ -246,7 +246,9 @@ public partial class CoreConfigSingboxService
                 action = "resolve",
                 strategy = domainStrategy,
             };
-            if (_config.RoutingBasicItem.DomainStrategy == Global.IPOnDemand)
+            var resolveMode = RussianRulesCache.IsRussianPreset(routing) && routing!.DomainStrategy.IsNotEmpty()
+                ? routing.DomainStrategy : _config.RoutingBasicItem.DomainStrategy;
+            if (resolveMode == Global.IPOnDemand)
             {
                 _coreConfig.route.rules.Add(resolveRule);
             }
@@ -275,7 +277,7 @@ public partial class CoreConfigSingboxService
                     }
                 }
             }
-            if (_config.RoutingBasicItem.DomainStrategy == Global.IPIfNonMatch)
+            if (resolveMode == Global.IPIfNonMatch)
             {
                 _coreConfig.route.rules.Add(resolveRule);
                 foreach (var item2 in ipRules)

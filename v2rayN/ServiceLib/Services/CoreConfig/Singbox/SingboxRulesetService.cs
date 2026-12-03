@@ -76,6 +76,7 @@ public partial class CoreConfigSingboxService
 
         //Local srs files address
         var localSrss = Utils.GetBinPath("srss");
+        var useRussianCache = RussianRulesCache.IsRussianPreset(routing);
 
         //Add ruleset srs
         _coreConfig.route.rule_set = [];
@@ -87,8 +88,9 @@ public partial class CoreConfigSingboxService
             var customRuleset = customRulesets.FirstOrDefault(t => t.tag != null && t.tag.Equals(item));
             if (customRuleset is null)
             {
-                var pathSrs = Path.Combine(localSrss, $"{item}.srs");
-                if (File.Exists(pathSrs))
+                var useRussianFile = useRussianCache && RussianRulesCache.IsGeoTag(item);
+                var pathSrs = useRussianFile ? RussianRulesCache.GetLocalPath(item) : Path.Combine(localSrss, $"{item}.srs");
+                if (pathSrs != null && (useRussianFile || File.Exists(pathSrs)))
                 {
                     customRuleset = new()
                     {

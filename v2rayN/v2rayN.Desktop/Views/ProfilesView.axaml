@@ -16,6 +16,7 @@
     mc:Ignorable="d">
     <UserControl.Resources>
         <conv:DelayColorConverter x:Key="DelayColorConverter" />
+        <conv:SubscriptionColorConverter x:Key="SubscriptionColorConverter" />
     </UserControl.Resources>
     <Grid>
         <DockPanel>
@@ -99,6 +100,33 @@
                     </Button>
                 </StackPanel>
 
+                <StackPanel
+                    x:Name="testProgressPanel"
+                    Margin="{StaticResource MarginLr4}"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding ShowTestProgress}"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <ProgressBar
+                        Width="108"
+                        Height="6"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding TestProgressText}"
+                        Maximum="{Binding TestProgressTotal}"
+                        Value="{Binding TestProgressCompleted}" />
+                    <TextBlock VerticalAlignment="Center" Text="{Binding TestProgressText}" />
+                    <TextBlock
+                        x:Name="testProgressEta"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding TestProgressEta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        Text="{Binding TestProgressEta}" />
+                </StackPanel>
+                <Button
+                    x:Name="btnRestoreProfileOrder"
+                    Margin="{StaticResource MarginLr4}"
+                    Command="{Binding RestoreProfileOrderCmd}"
+                    Content="Вернуть полный список"
+                    IsVisible="{Binding HasCheckView}" />
             </WrapPanel>
             <DataGrid
                 x:Name="lstProfiles"
@@ -221,6 +249,10 @@
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="{StaticResource MarginLr8}" Orientation="Horizontal">
+                                    <Border Width="8" Height="8" Margin="0,0,6,0" CornerRadius="4"
+                                            VerticalAlignment="Center"
+                                            IsVisible="{Binding SubscriptionNameColor, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                            Background="{Binding SubscriptionNameColor, Converter={StaticResource SubscriptionColorConverter}}" />
                                     <Label
                                         Margin="{StaticResource MarginLr4}"
                                         Classes="Solid Red"
@@ -256,11 +288,20 @@
                         Binding="{Binding StreamSecurity}"
                         Header="{x:Static resx:ResUI.LvTLS}"
                         Tag="StreamSecurity" />
-                    <DataGridTextColumn
-                        Width="100"
-                        Binding="{Binding SubRemarks}"
-                        Header="{x:Static resx:ResUI.LvSubscription}"
-                        Tag="SubRemarks" />
+                    <DataGridTemplateColumn Width="100" SortMemberPath="SubRemarks" Tag="SubRemarks"
+                                            Header="{x:Static resx:ResUI.LvSubscription}">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="{StaticResource MarginLr8}" Orientation="Horizontal">
+                                    <Border Width="8" Height="8" Margin="0,0,6,0" CornerRadius="4"
+                                            VerticalAlignment="Center"
+                                            IsVisible="{Binding SubscriptionGroupColor, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                            Background="{Binding SubscriptionGroupColor, Converter={StaticResource SubscriptionColorConverter}}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding SubRemarks}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTemplateColumn SortMemberPath="Delay" Tag="DelayVal">
                         <DataGridTemplateColumn.Header>
                             <TextBlock Text="{x:Static resx:ResUI.LvTestDelay}" />
@@ -273,6 +314,18 @@
                                     VerticalAlignment="Center"
                                     Foreground="{Binding Delay, Converter={StaticResource DelayColorConverter}}"
                                     Text="{Binding Path=DelayVal, Mode=OneWay}" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Tag="NodeCheckHistory" Width="92" Header="Успехи" IsVisible="False" CanUserSort="True">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock
+                                    Margin="{StaticResource MarginLr8}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Text="{Binding NodeCheckDisplay}"
+                                    ToolTip.Tip="{Binding NodeCheckDetails}" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>

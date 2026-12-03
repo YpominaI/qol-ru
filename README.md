@@ -1,80 +1,47 @@
-# v2rayN
+# v2rayN QoL RU
 
-### A GUI client for Windows, Linux and macOS. Support [Xray](https://github.com/XTLS/Xray-core) and [sing-box](https://github.com/SagerNet/sing-box) and [others](https://github.com/2dust/v2rayN/wiki/List-of-supported-cores)
+Форк [v2rayN Desktop 7.25.6](https://github.com/2dust/v2rayN/releases/tag/7.25.6) с маршрутами для российских сайтов и настройкой zapret для TUN. В таблице можно сравнивать ноды по истории проверок. Первая бета выходит для **Windows x64**. Язык по умолчанию — русский.
 
-[![CodeFactor](https://www.codefactor.io/repository/github/2dust/v2rayn/badge)](https://www.codefactor.io/repository/github/2dust/v2rayn)
-[![Release](https://img.shields.io/github/v/release/2dust/v2rayN?logo=github&label=Release)](https://github.com/2dust/v2rayN/releases)
-[![Downloads](https://img.shields.io/github/downloads/2dust/v2rayN/latest/total?logo=github&label=Downloads)](https://github.com/2dust/v2rayN/releases)
-[![Telegram](https://img.shields.io/badge/Telegram-Chat-26A5E4?logo=telegram)](https://t.me/v2rayn)
- 
-[![Windows](https://img.shields.io/badge/Windows-supported-0078D6?logo=windows)](https://github.com/2dust/v2rayN) 
-[![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=000)](https://github.com/2dust/v2rayN) 
-[![macOS](https://img.shields.io/badge/macOS-supported-000000?logo=apple)](https://github.com/2dust/v2rayN) 
-[![GPG Signed](https://img.shields.io/badge/GPG-signed-4B32C3?logo=gnuprivacyguard)](https://github.com/2dust/v2rayN)
+## Как установить
 
+Скачайте ZIP для Windows x64 из [Releases](../../releases), распакуйте в отдельную папку и запустите `v2rayN.exe`. Клиент сам создаст настройки. В архиве нет готовых нод или подписок — добавьте свои.
 
----
+## Что добавили
 
-## Download / 下载
+- **Маршруты RUv1.** В списке внизу окна есть «Всё», «Всё, кроме РФ», «Заблокированное» и два варианта для zapret. По умолчанию выбран штатный маршрут. Если клиент не сможет загрузить нужные файлы Geo, он предупредит и временно вернётся к штатному маршруту.
+- **История проверок.** Столбец «Успехи» показывает долю успешных проверок ноды, а подсказка — последние результаты. Рядом с кнопками теста видны прогресс и примерное время до конца. После теста можно временно скрыть ноды без ответа или отсортировать список.
+- **Столбцы и подписки.** Правый клик по заголовку открывает меню столбцов. Их ширина и порядок сохраняются. Для подписок можно включить цветовые метки и автоудаление дублей внутри группы после успешного обновления.
+- **Системный прокси.** Во вкладке QoL можно настроить сброс прокси v2rayN при выходе и очистку оставшихся настроек прокси после сбоя.
 
-Download the latest release here:
+## Zapret и TUN
 
-在这里下载最新版本：
+Пресеты с пометкой `· zapret` отправляют YouTube и Discord напрямую, чтобы трафик мог обработать zapret. Сам zapret в архив не входит. Если он работает без TUN, а с TUN видео зависает или Discord не подключается:
 
-[https://github.com/2dust/v2rayN/releases](https://github.com/2dust/v2rayN/releases)
+1. Нажмите **«Настроить zapret для TUN»** под списком маршрутов.
+2. Выберите Ethernet или Wi‑Fi, через который ПК выходит в интернет, и свой `.bat` из папки [Flowseal](https://github.com/Flowseal/zapret-discord-youtube).
+3. Остановите старую стратегию и запустите созданную копию. Если zapret работает как служба, выберите копию при переустановке через `service.bat`.
 
+Копия ограничивает захват WinDivert выбранным адаптером. При переходе с Ethernet на Wi‑Fi или обратно нужна копия для нового адаптера. Подробности — в [обсуждении Flowseal](https://github.com/Flowseal/zapret-discord-youtube/discussions/18122).
 
-> [!TIP]
-> v2rayN is the desktop version. For the mobile version, please visit the v2rayNG \
-> v2rayN 是电脑版，手机版请访问 v2rayNG
->
-> https://github.com/2dust/v2rayNG
+## Как обновить
 
----
+Закройте v2rayN через трей и сделайте резервную копию настроек. Распакуйте новый ZIP поверх существующей установки QoL RU. В архиве нет пользовательских файлов, поэтому он не заменяет профили и настройки.
 
-## Documentation / 使用文档
+Если вы клонировали репозиторий, можно воспользоваться [`update.ps1`](update.ps1): скрипт сам делает резервную копию и проверяет, что клиент и его ядра закрыты.
 
-Read the Wiki for usage guides and configuration details.
+## Сборка из исходников
 
-请阅读 Wiki 获取使用说明和配置教程。
+Нужны .NET SDK 10 и файл `v2rayN-windows-64-desktop.zip` из [релиза v2rayN 7.25.6](https://github.com/2dust/v2rayN/releases/tag/7.25.6). Из папки репозитория запустите:
 
-[https://github.com/2dust/v2rayN/wiki](https://github.com/2dust/v2rayN/wiki)
-
----
-
-## Supported Platforms / 支持平台
-
-| Platform / 平台 | x64 | x86 | arm64 | riscv64 | loong64 |
-| --- | --- | --- | --- | --- | --- |
-| Windows | ✅ | ✅ | ✅ | - | - |
-| Linux | ✅ | - | ✅ | ✅ | ✅ |
-| macOS | ✅ | - | ✅ | - | - |
-
-Minimum OS requirements: [Release files introduction](https://github.com/2dust/v2rayN/wiki/Release-files-introduction) / 最低系统要求：[发布文件介绍](https://github.com/2dust/v2rayN/wiki/Release-files-introduction)
-
----
-
-## GPG Verification / GPG 签名校验
-
-Release files are signed with GPG to verify authenticity and integrity, helping prevent mirror, ISP, or CDN hijacking.
-
-发布文件已使用 GPG 签名，可用于校验文件真实性与完整性，预防镜像站、运营商或 CDN 劫持。
-
-### Fingerprint / 公钥指纹
-
-```text
-7694 5E9F 3E9A 168F 8070 F195 805D 661C
-134D FAF6 8903 C199 463C 31E5 AE90 3AE0
+```powershell
+git submodule update --init --recursive
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -OfficialPackage "C:\Downloads\v2rayN-windows-64-desktop.zip"
 ```
 
----
+Готовый ZIP появится в соседней папке `v2rayN-qol-builds`.
 
-## Community / 社区
+## Обратная связь
 
-Telegram Group / Telegram 群组：
+В [Issues](../../issues) укажите версию QoL, ядро, выбранный маршрут и состояние TUN и системного прокси. Для проблем с zapret укажите также версию Flowseal и название стратегии. Если прикладываете лог, уберите из него адреса нод, ссылки подписок и ключи.
 
-[https://t.me/v2rayN](https://t.me/v2rayN)
-
-Telegram Channel / Telegram 频道：
-
-[https://t.me/github_2dust](https://t.me/github_2dust)
+Форк основан на [v2rayN](https://github.com/2dust/v2rayN) и распространяется по [GPL-3.0](LICENSE). Правила RUv1 берутся из [Runetfreedom](https://github.com/runetfreedom/russia-v2ray-rules-dat). Версии, исходники и лицензии файлов в ZIP перечислены в [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -83,6 +83,14 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             return;
         }
 
+        var color = SelectedSource.DisplayColor?.Trim();
+        if (!string.IsNullOrEmpty(color)
+            && (color.Length != 7 || color[0] != '#' || !color.Skip(1).All(Uri.IsHexDigit)))
+        {
+            NoticeManager.Instance.Enqueue("Укажите цвет в формате #RRGGBB или оставьте поле пустым.");
+            return;
+        }
+        SelectedSource.DisplayColor = string.IsNullOrEmpty(color) ? null : color.ToUpperInvariant();
         SelectedSource.CustomCoreType = Enum.TryParse<ECoreType>(CustomCoreType, out var coreType) ? coreType : null;
         SelectedSource.PrevProfile = PrevProfile;
         SelectedSource.NextProfile = NextProfile;

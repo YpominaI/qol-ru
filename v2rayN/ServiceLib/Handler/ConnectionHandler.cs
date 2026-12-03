@@ -68,41 +68,62 @@ public static class ConnectionHandler
     /// </summary>
     public static async Task<int> GetRealPingTime(IWebProxy? webProxy, CancellationToken cancellationToken = default)
     {
-        var url = AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl;
-        var responseTime = -1;
+        var settings = AppManager.Instance.Config.SpeedTestItem;
+        var fallback = settings.EnableFallbackPingUrls
+            ? (settings.FallbackPingUrls ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            Proxy = webProxy,
+            UseProxy = webProxy != null,
+            ConnectTimeout = Global.LocalFetch,
+        });
+
+        // Bound the whole fallback sequence, even if every endpoint stalls.
+        using var budget = new CancellationTokenSource(Global.LocalFetch + TimeSpan.FromSeconds(7));
+        using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        foreach (var address in fallback.Prepend(settings.SpeedPingTestUrl).Distinct())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (budget.IsCancellationRequested)
+            {
+                break;
+            }
+            if (!Uri.TryCreate(address, UriKind.Absolute, out var url)
+                || url.Scheme is not ("http" or "https"))
+            {
+                continue;
+            }
+
+            var timeout = address == settings.SpeedPingTestUrl ? Global.LocalFetch : TimeSpan.FromSeconds(2);
+            var responseTime = await ProbePingUrlAsync(client, url, timeout, probeCts.Token);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (responseTime > 0)
+            {
+                return responseTime;
+            }
+        }
+        return -1;
+    }
+
+    private static async Task<int> ProbePingUrlAsync(HttpClient client, Uri url, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         try
         {
-            using var timeoutCts = new CancellationTokenSource();
-            timeoutCts.CancelAfter(Global.LocalFetch);
+            using var timeoutCts = new CancellationTokenSource(timeout);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-            var linkedToken = linkedCts.Token;
-            using var client = new HttpClient(new SocketsHttpHandler()
+            var timer = Stopwatch.StartNew();
+            using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, linkedCts.Token)
+                .ConfigureAwait(false);
+            if (response.IsSuccessStatusCode)
             {
-                Proxy = webProxy,
-                UseProxy = webProxy != null,
-                ConnectTimeout = Global.LocalFetch,
-            });
-
-            List<int> oneTime = [];
-            for (var i = 0; i < 2; i++)
-            {
-                var timer = Stopwatch.StartNew();
-                await client.GetAsync(url, linkedToken).ConfigureAwait(false);
-                timer.Stop();
-                oneTime.Add((int)timer.Elapsed.TotalMilliseconds);
-                await Task.Delay(100, linkedToken);
+                return Math.Max(1, (int)timer.ElapsedMilliseconds);
             }
-            responseTime = oneTime.Where(x => x > 0).OrderBy(x => x).FirstOrDefault();
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
-            throw;
         }
-        catch
-        {
-            // Ignore
-        }
-        return responseTime;
+        return -1;
     }
 
     /// <summary>

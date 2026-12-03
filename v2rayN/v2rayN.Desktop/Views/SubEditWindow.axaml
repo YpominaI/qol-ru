@@ -14,6 +14,15 @@
     ShowInTaskbar="False"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
+    <Window.Styles>
+        <StyleInclude Source="avares://Semi.Avalonia.ColorPicker/Index.axaml" />
+    </Window.Styles>
+    <Window.Resources>
+        <Template x:Key="EmptySubscriptionColorPreview">
+            <Border Width="24" Height="20"
+                    Background="{DynamicResource ColorControlCheckeredBackgroundBrush}" />
+        </Template>
+    </Window.Resources>
     <DockPanel Margin="{StaticResource Margin8}">
         <StackPanel
             Margin="{StaticResource Margin4}"
@@ -140,6 +149,26 @@
                         TextWrapping="Wrap" />
                 </DockPanel>
 
+                <TextBlock Grid.Row="4" Grid.Column="0" Margin="{StaticResource Margin4}"
+                           VerticalAlignment="Center" Text="Цвет подписки" />
+                <ColorPicker
+                    x:Name="subscriptionColorPicker"
+                    Grid.Row="4"
+                    Grid.Column="1"
+                    Margin="{StaticResource Margin4}"
+                    HorizontalAlignment="Left"
+                    AutomationProperties.Name="Цвет подписки"
+                    ColorChanged="SubscriptionColorChanged"
+                    IsAlphaEnabled="False"
+                    IsAlphaVisible="False"
+                    IsHexInputVisible="False"
+                    ToolTip.Tip="ПКМ: убрать цвет">
+                    <ColorPicker.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Без цвета" Click="ClearSubscriptionColor" />
+                        </ContextMenu>
+                    </ColorPicker.ContextMenu>
+                </ColorPicker>
                 <TextBlock
                     Grid.Row="5"
                     Grid.Column="0"

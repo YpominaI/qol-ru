@@ -6,6 +6,8 @@ public static class ConfigHandler
 {
     private static readonly string _configRes = Global.ConfigFileName;
     private static readonly string _tag = "ConfigHandler";
+    private static readonly SemaphoreSlim ConfigSaveGate = new(1, 1);
+    private static readonly SemaphoreSlim SubscriptionProfilesGate = new(1, 1);
 
     #region ConfigHandler
 
@@ -23,6 +25,10 @@ public static class ConfigHandler
         if (result.IsNotEmpty())
         {
             config = JsonUtils.Deserialize<Config>(result);
+            if (config != null && config.DefaultsVersion < Config.CurrentDefaultsVersion)
+            {
+                config = UpgradeDefaults(config, result);
+            }
         }
         else
         {
@@ -33,7 +39,11 @@ public static class ConfigHandler
             }
         }
 
-        config ??= new Config();
+        config ??= new Config
+        {
+            DefaultsVersion = Config.CurrentDefaultsVersion,
+            SystemProxyItem = new() { SysProxyType = ESysProxyType.Unchanged },
+        };
 
         config.CoreBasicItem ??= new()
         {
@@ -107,9 +117,7 @@ public static class ConfigHandler
 
         if (config.UiItem.CurrentLanguage.IsNullOrEmpty())
         {
-            config.UiItem.CurrentLanguage = Thread.CurrentThread.CurrentCulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.CurrentCultureIgnoreCase)
-                ? Global.Languages.First()
-                : Global.Languages[2];
+            config.UiItem.CurrentLanguage = "ru";
         }
 
         config.ConstItem ??= new ConstItem();
@@ -196,6 +204,75 @@ public static class ConfigHandler
         return config;
     }
 
+    private static Config UpgradeDefaults(Config config, string json)
+    {
+        if (JsonUtils.ParseJson(json) is not JsonObject document)
+        {
+            return config;
+        }
+
+        // Model defaults fill missing fields without replacing explicit user values.
+        var ui = GetConfigSection(document, nameof(Config.UiItem));
+        var columnsKey = FindConfigKey(ui, nameof(UIItem.MainColumnItem));
+        var columns = ui[columnsKey] as JsonArray ?? [];
+        var historyColumn = columns.OfType<JsonObject>().FirstOrDefault(column =>
+            column[FindConfigKey(column, nameof(ColumnItem.Name))]?.ToString() == nameof(EServerColName.NodeCheckHistory));
+        if (historyColumn != null)
+        {
+            var visibilityKey = FindConfigKey(historyColumn, nameof(ColumnItem.IsVisible));
+            historyColumn[visibilityKey] ??= JsonValue.Create(config.SpeedTestItem?.ShowNodeCheckHistory ?? true);
+        }
+        else if (config.SpeedTestItem?.ShowNodeCheckHistory == false)
+        {
+            columns.Add(new JsonObject
+            {
+                ["name"] = nameof(EServerColName.NodeCheckHistory),
+                ["index"] = 8, // The default position in the Desktop grid.
+                ["isVisible"] = false,
+            });
+            if (columns.Parent is null)
+            {
+                ui[columnsKey] = columns;
+            }
+        }
+        document[FindConfigKey(document, "defaultsVersion")] = Config.CurrentDefaultsVersion;
+
+        var upgradedJson = JsonUtils.Serialize(document);
+        var upgraded = JsonUtils.Deserialize<Config>(upgradedJson);
+        if (upgraded == null)
+        {
+            return config;
+        }
+
+        try
+        {
+            var path = Utils.GetConfigPath(_configRes);
+            var temporary = path + "_defaults_temp";
+            File.WriteAllText(temporary, upgradedJson);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog(_tag, ex);
+        }
+        return upgraded;
+    }
+
+    private static JsonObject GetConfigSection(JsonObject document, string name)
+    {
+        var key = FindConfigKey(document, name);
+        if (document[key] is JsonObject section)
+        {
+            return section;
+        }
+        section = new JsonObject();
+        document[key] = section;
+        return section;
+    }
+
+    private static string FindConfigKey(JsonObject section, string name) =>
+        section.LastOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Key ?? name;
+
     /// <summary>
     /// Save the configuration to a file
     /// First writes to a temporary file, then replaces the original file
@@ -204,6 +281,7 @@ public static class ConfigHandler
     /// <returns>0 if successful, -1 if failed</returns>
     public static async Task<int> SaveConfig(Config config)
     {
+        await ConfigSaveGate.WaitAsync().ConfigureAwait(false);
         try
         {
             //save temp file
@@ -215,7 +293,7 @@ public static class ConfigHandler
             {
                 return -1;
             }
-            await File.WriteAllTextAsync(tempPath, content);
+            await File.WriteAllTextAsync(tempPath, content).ConfigureAwait(false);
 
             //rename
             File.Move(tempPath, resPath, true);
@@ -224,6 +302,10 @@ public static class ConfigHandler
         {
             Logging.SaveLog(_tag, ex);
             return -1;
+        }
+        finally
+        {
+            ConfigSaveGate.Release();
         }
 
         return 0;
@@ -406,7 +488,20 @@ public static class ConfigHandler
     /// <returns>0 if successful, -1 if failed</returns>
     public static async Task<int> SetDefaultServerIndex(Config config, string? indexId)
     {
-        if (indexId.IsNullOrEmpty())
+        await SubscriptionProfilesGate.WaitAsync();
+        try
+        {
+            return await SetDefaultServerIndexCore(config, indexId);
+        }
+        finally
+        {
+            SubscriptionProfilesGate.Release();
+        }
+    }
+
+    private static async Task<int> SetDefaultServerIndexCore(Config config, string? indexId)
+    {
+        if (indexId.IsNullOrEmpty() || await AppManager.Instance.GetProfileItem(indexId) is null)
         {
             return -1;
         }
@@ -1061,7 +1156,18 @@ public static class ConfigHandler
 
         Enum.TryParse(colName, true, out EServerColName name);
 
-        if (asc)
+        if (name == EServerColName.NodeCheckHistory)
+        {
+            var history = await NodeCheckHistoryManager.LoadAsync(config.SpeedTestItem);
+            var rows = lstProfile.OrderBy(profile => profile.Sort)
+                .Select(profile => (Profile: profile, Checks: history.GetValueOrDefault(profile.IndexId).Summary))
+                .OrderBy(row => row.Checks is not { Attempts: > 0 });
+            var sorted = asc
+                ? rows.ThenBy(row => row.Checks?.Rate).ThenBy(row => row.Checks?.Attempts)
+                : rows.ThenByDescending(row => row.Checks?.Rate).ThenByDescending(row => row.Checks?.Attempts);
+            lstProfile = sorted.Select(row => row.Profile).ToList();
+        }
+        else if (asc)
         {
             lstProfile = name switch
             {
@@ -1171,47 +1277,81 @@ public static class ConfigHandler
     }
 
     /// <summary>
-    /// Remove duplicate servers from a subscription
-    /// Compares servers based on their properties rather than just names
+    /// Remove duplicate servers within each subscription.
     /// </summary>
     /// <param name="config">Current configuration</param>
-    /// <param name="subId">Subscription ID to deduplicate</param>
-    /// <returns>Tuple with total count and remaining count after deduplication</returns>
-    public static async Task<Tuple<int, int>> DedupServerList(Config config, string subId)
+    /// <param name="subId">Subscription ID, or empty to clean each subscription separately</param>
+    /// <returns>Total count and remaining count after deduplication</returns>
+    public static async Task<(int Total, int Remaining)> DedupServerList(Config config, string subId)
     {
-        var lstProfile = await AppManager.Instance.ProfileItems(subId);
-        if (lstProfile == null)
+        await SubscriptionProfilesGate.WaitAsync();
+        try
         {
-            return new Tuple<int, int>(0, 0);
+            return await DedupServerListCore(config, subId);
         }
-
-        List<ProfileItem> lstKeep = [];
-        List<ProfileItem> lstRemove = [];
-        if (!config.GuiItem.KeepOlderDedupl)
+        finally
         {
-            lstProfile.Reverse();
+            SubscriptionProfilesGate.Release();
         }
+    }
 
-        foreach (var item in lstProfile)
+    private static async Task<(int Total, int Remaining)> DedupServerListCore(Config config, string subId)
+    {
+        (int Total, int Remaining) result = default;
+        await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+            result = DedupServerList(db, subId, config.IndexId, config.GuiItem.KeepOlderDedupl));
+        return result;
+    }
+
+    internal static (int Total, int Remaining) DedupServerList(
+        SQLiteConnection db, string subId, string activeId, bool keepOlder)
+    {
+        var profiles = db.Query<ProfileItem>("SELECT * FROM ProfileItem ORDER BY rowid");
+        var candidates = subId.IsNullOrEmpty() ? profiles : profiles.Where(profile => profile.Subid == subId).ToList();
+        var groups = profiles.Where(profile => profile.ConfigType.IsGroupType())
+            .Select(profile => (profile.ConfigType, Extra: profile.GetProtocolExtra())).ToList();
+        var referencedIds = groups.SelectMany(group => Utils.String2List(group.Extra.ChildItems) ?? []).ToHashSet();
+        var referencedNames = db.Table<SubItem>().ToList()
+            .SelectMany(sub => new[] { sub.PrevProfile, sub.NextProfile })
+            .Where(name => !string.IsNullOrEmpty(name)).ToHashSet();
+        var groupsToProtect = groups.Where(group => !string.IsNullOrEmpty(group.Extra.SubChildItems) &&
+                (group.ConfigType == EConfigType.ProxyChain || !string.IsNullOrEmpty(group.Extra.Filter)))
+            .ToLookup(group => group.Extra.SubChildItems);
+
+        var removed = 0;
+        foreach (var copies in candidates.Where(profile => !profile.IsComplex())
+                     .GroupBy(profile => (Subscription: profile.Subid ?? string.Empty, Key: NodeCheckHistoryManager.GetKey(profile)))
+                     .Where(copies => copies.Count() > 1))
         {
-            if (item.IsComplex())
+            var first = copies.First();
+            // Some connection settings are not included in the history key.
+            if (copies.Skip(1).Any(copy => DedupConnectionOptions(first) != DedupConnectionOptions(copy)))
             {
-                lstKeep.Add(item);
                 continue;
             }
 
-            if (lstKeep.Exists(i => CompareProfileItem(i, item, false)))
+            var protectedIds = copies.Where(profile => profile.IndexId == activeId ||
+                    referencedIds.Contains(profile.IndexId) || referencedNames.Contains(profile.Remarks) ||
+                    groupsToProtect[copies.Key.Subscription].Any(group => Utils.IsRegexMatch(profile.Remarks, group.Extra.Filter)))
+                .Select(profile => profile.IndexId).ToHashSet();
+            if (protectedIds.Count == 0)
             {
-                lstRemove.Add(item);
+                protectedIds.Add(keepOlder ? first.IndexId : copies.Last().IndexId);
             }
-            else
+
+            foreach (var copy in copies.Where(profile => !protectedIds.Contains(profile.IndexId)))
             {
-                lstKeep.Add(item);
+                removed += db.Delete(copy);
             }
         }
-        await RemoveServers(config, lstRemove);
+        return (candidates.Count, candidates.Count - removed);
 
-        return new Tuple<int, int>(lstProfile.Count, lstKeep.Count);
+        static (ECoreType?, bool, string, string, string, string, string, string, bool?, string, string?) DedupConnectionOptions(ProfileItem profile) =>
+            (profile.CoreType, profile.GetAllowInsecure(), profile.Cert ?? "", profile.CertSha ?? "",
+                profile.EchConfigList ?? "", profile.VerifyPeerCertByName ?? "", profile.SpiderX ?? "",
+                profile.Mldsa65Verify ?? "", profile.MuxEnabled, profile.Finalmask ?? "",
+                // The history key normalizes GUID-shaped passwords even for protocols using literal passwords.
+                profile.ConfigType is EConfigType.VLESS or EConfigType.VMess ? null : profile.Password);
     }
 
     /// <summary>
@@ -1273,7 +1413,7 @@ public static class ConfigHandler
 
     /// <summary>
     /// Compare two profile items to determine if they represent the same server
-    /// Used for deduplication and server matching
+    /// Used for matching servers across subscription updates
     /// </summary>
     /// <param name="o">First profile item</param>
     /// <param name="n">Second profile item</param>
@@ -2063,6 +2203,24 @@ public static class ConfigHandler
     /// <returns>Number of successfully imported servers or -1 if failed</returns>
     public static async Task<int> AddBatchServers(Config config, string strData, string subid, bool isSub)
     {
+        if (!isSub || subid.IsNullOrEmpty())
+        {
+            return await AddBatchServersCore(config, strData, subid, isSub);
+        }
+
+        await SubscriptionProfilesGate.WaitAsync();
+        try
+        {
+            return await AddBatchServersCore(config, strData, subid, isSub);
+        }
+        finally
+        {
+            SubscriptionProfilesGate.Release();
+        }
+    }
+
+    private static async Task<int> AddBatchServersCore(Config config, string strData, string subid, bool isSub)
+    {
         if (strData.IsNullOrEmpty())
         {
             return -1;
@@ -2140,7 +2298,7 @@ public static class ConfigHandler
             var existItem = FindMatchedProfileItem(lstSub, activeProfile);
             if (existItem != null)
             {
-                await ConfigHandler.SetDefaultServerIndex(config, existItem.IndexId);
+                await SetDefaultServerIndexCore(config, existItem.IndexId);
             }
         }
 
@@ -2156,6 +2314,11 @@ public static class ConfigHandler
                     await StatisticsManager.Instance.CloneServerStatItem(existItem.IndexId, item.IndexId);
                 }
             }
+        }
+
+        if (counter > 0 && isSub && subid.IsNotEmpty() && config.GuiItem.DeduplicateAfterSubscriptionUpdate)
+        {
+            await DedupServerListCore(config, subid);
         }
 
         return counter;
@@ -2235,6 +2398,7 @@ public static class ConfigHandler
             item.NextProfile = subItem.NextProfile;
             item.PreSocksPort = subItem.PreSocksPort;
             item.Memo = subItem.Memo;
+            item.DisplayColor = subItem.DisplayColor;
             item.CustomCoreType = subItem.CustomCoreType;
         }
 
@@ -2525,7 +2689,11 @@ public static class ConfigHandler
         var item = await SQLiteHelper.Instance.TableAsync<RoutingItem>().FirstOrDefaultAsync(it => it.IsActive == true);
         if (item is null)
         {
-            var item2 = await SQLiteHelper.Instance.TableAsync<RoutingItem>().FirstOrDefaultAsync();
+            var item2 = await SQLiteHelper.Instance.TableAsync<RoutingItem>().OrderBy(row => row.Sort).FirstOrDefaultAsync();
+            if (item2 is null)
+            {
+                return RussianRoutingPresets.Fallback();
+            }
             await SetDefaultRouting(config, item2);
             return item2;
         }
@@ -2625,66 +2793,9 @@ public static class ConfigHandler
     /// <returns>0 if successful</returns>
     public static async Task<int> InitBuiltinRouting(Config config, bool blImportAdvancedRules = false)
     {
-        var ver = "V4-";
-        var items = await AppManager.Instance.RoutingItems();
-
-        //TODO Temporary code to be removed later
-        var lockItem = items?.FirstOrDefault(t => t.Locked == true);
-        if (lockItem != null)
-        {
-            await ConfigHandler.RemoveRoutingItem(lockItem);
-            items = await AppManager.Instance.RoutingItems();
-        }
-
-        if (!blImportAdvancedRules && items.Count() > 0) // items.Count(u => u.Remarks.StartsWith(ver)) > 0)
-        {
-            //migrate
-            //TODO Temporary code to be removed later
-            if (config.RoutingBasicItem.RoutingIndexId.IsNotEmpty())
-            {
-                var item = items.FirstOrDefault(t => t.Id == config.RoutingBasicItem.RoutingIndexId);
-                if (item != null)
-                {
-                    await SetDefaultRouting(config, item);
-                }
-                config.RoutingBasicItem.RoutingIndexId = string.Empty;
-            }
-
-            return 0;
-        }
-
-        var maxSort = items.Count;
-        //Bypass the mainland
-        var item2 = new RoutingItem()
-        {
-            Remarks = $"{ver}绕过大陆(Whitelist)",
-            Url = string.Empty,
-            Sort = maxSort + 1,
-        };
-        await AddBatchRoutingRules(item2, EmbedUtils.GetEmbedText(Global.CustomRoutingFileName + "white"));
-
-        //Blacklist
-        var item3 = new RoutingItem()
-        {
-            Remarks = $"{ver}黑名单(Blacklist)",
-            Url = string.Empty,
-            Sort = maxSort + 2,
-        };
-        await AddBatchRoutingRules(item3, EmbedUtils.GetEmbedText(Global.CustomRoutingFileName + "black"));
-
-        //Global
-        var item1 = new RoutingItem()
-        {
-            Remarks = $"{ver}全局(Global)",
-            Url = string.Empty,
-            Sort = maxSort + 3,
-        };
-        await AddBatchRoutingRules(item1, EmbedUtils.GetEmbedText(Global.CustomRoutingFileName + "global"));
-
-        if (!blImportAdvancedRules)
-        {
-            await SetDefaultRouting(config, item2);
-        }
+        await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+            RussianRoutingPresets.Install(db, config.RoutingBasicItem.RoutingIndexId, blImportAdvancedRules));
+        config.RoutingBasicItem.RoutingIndexId = string.Empty;
         return 0;
     }
 

@@ -236,6 +236,7 @@ public partial class CoreConfigV2rayService
                 }
 
                 var normalizedDomain = domain.Replace(Global.RoutingRuleComma, ",");
+                var geoReference = _russianGeoReferences.GetValueOrDefault(normalizedDomain, normalizedDomain);
 
                 if (item.OutboundTag == Global.DirectTag)
                 {
@@ -246,7 +247,7 @@ public partial class CoreConfigV2rayService
                             || normalizedDomain.EndsWith($"@{regionName}")
                             || normalizedDomain == Global.GeoSitePrefix + regionName);
                         var targetList = isExpectedDomain ? expectedDomainList : directGeositeList;
-                        targetList.Add(normalizedDomain);
+                        targetList.Add(geoReference);
                     }
                     else
                     {
@@ -257,7 +258,7 @@ public partial class CoreConfigV2rayService
                 {
                     if (normalizedDomain.StartsWith(Global.GeoSitePrefix) || normalizedDomain.StartsWith("ext:"))
                     {
-                        proxyGeositeList.Add(normalizedDomain);
+                        proxyGeositeList.Add(geoReference);
                     }
                     else
                     {

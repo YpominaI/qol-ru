@@ -3,6 +3,11 @@ namespace ServiceLib.Models.Configs;
 [Serializable]
 public class Config
 {
+    public const int CurrentDefaultsVersion = 2;
+
+    [JsonPropertyName("defaultsVersion")]
+    public int DefaultsVersion { get; set; }
+
     #region property
 
     public string IndexId { get; set; }

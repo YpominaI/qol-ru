@@ -34,7 +34,7 @@
                 IsCancel="True" />
         </StackPanel>
 
-        <TabControl HorizontalContentAlignment="Stretch">
+        <TabControl x:Name="settingsTabs" HorizontalContentAlignment="Stretch">
             <TabItem Header="{x:Static resx:ResUI.TbSettingsCore}">
                 <ScrollViewer VerticalScrollBarVisibility="Visible">
                     <Grid
@@ -544,7 +544,7 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="{x:Static resx:ResUI.TbSettingsN}">
+            <TabItem x:Name="tabV2rayNSettings" Header="{x:Static resx:ResUI.TbSettingsN}">
                 <ScrollViewer VerticalScrollBarVisibility="Visible">
                     <Grid
                         Margin="{StaticResource Margin4}"
@@ -727,13 +727,15 @@
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
                             Text="{x:Static resx:ResUI.TbSettingsAutoUpdateInterval}" />
-                        <TextBox
-                            x:Name="txtautoUpdateInterval"
+                         <TextBox
+                             x:Name="txtautoUpdateInterval"
                             Grid.Row="14"
                             Grid.Column="1"
                             Width="200"
                             Margin="{StaticResource Margin4}"
-                            HorizontalAlignment="Left" />
+                             HorizontalAlignment="Left" />
+                         <TextBlock Grid.Row="14" Grid.Column="2" Margin="{StaticResource Margin4}"
+                                    Text="По умолчанию 24 часа. 0 отключает автообновление; Geo могут устареть." TextWrapping="Wrap" />
 
                         <TextBlock
                             Grid.Row="15"
@@ -762,12 +764,14 @@
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
                             Text="{x:Static resx:ResUI.TbSettingsMixedConcurrencyCount}" />
-                        <ComboBox
-                            x:Name="cmbMixedConcurrencyCount"
+                         <ComboBox
+                             x:Name="cmbMixedConcurrencyCount"
                             Grid.Row="16"
                             Grid.Column="1"
                             Width="200"
-                            Margin="{StaticResource Margin4}" />
+                             Margin="{StaticResource Margin4}" />
+                         <TextBlock Grid.Row="16" Grid.Column="2" Margin="{StaticResource Margin4}"
+                                    Text="20 задач могут перегрузить сеть и дать ложные тайм-ауты." TextWrapping="Wrap" />
 
                         <TextBlock
                             Grid.Row="17"
@@ -788,13 +792,15 @@
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
                             Text="{x:Static resx:ResUI.TbSettingsSpeedTestUrl}" />
-                        <ComboBox
-                            Name="cmbSpeedTestUrl"
+                         <ComboBox
+                             Name="cmbSpeedTestUrl"
                             Grid.Row="18"
                             Grid.Column="1"
                             Width="300"
                             Margin="{StaticResource Margin4}"
-                            IsEditable="True" />
+                             IsEditable="True" />
+                         <TextBlock Grid.Row="18" Grid.Column="2" Margin="{StaticResource Margin4}"
+                                    Text="Файл по умолчанию — 50 МБ на один тест; другие файлы могут быть больше." TextWrapping="Wrap" />
 
                         <TextBlock
                             Grid.Row="19"
@@ -802,13 +808,15 @@
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
                             Text="{x:Static resx:ResUI.TbSettingsSpeedPingTestUrl}" />
-                        <ComboBox
-                            x:Name="cmbSpeedPingTestUrl"
+                         <ComboBox
+                             x:Name="cmbSpeedPingTestUrl"
                             Grid.Row="19"
                             Grid.Column="1"
                             Width="300"
                             Margin="{StaticResource Margin4}"
-                            IsEditable="True" />
+                             IsEditable="True" />
+                         <TextBlock Grid.Row="19" Grid.Column="2" Margin="{StaticResource Margin4}"
+                                    Text="По умолчанию один адрес Google. Если он недоступен, рабочая нода может не пройти проверку." TextWrapping="Wrap" />
 
                         <TextBlock
                             Grid.Row="20"
@@ -844,13 +852,15 @@
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
                             Text="{x:Static resx:ResUI.TbSettingsSubConvert}" />
-                        <ComboBox
-                            x:Name="cmbSubConvertUrl"
+                         <ComboBox
+                             x:Name="cmbSubConvertUrl"
                             Grid.Row="23"
                             Grid.Column="1"
                             Width="300"
                             Margin="{StaticResource Margin4}"
-                            IsEditable="True" />
+                             IsEditable="True" />
+                         <TextBlock Grid.Row="23" Grid.Column="2" Margin="{StaticResource Margin4}"
+                                    Text="Сервис получает URL подписки целиком, включая ключи доступа. Пустое поле отключает конвертацию." TextWrapping="Wrap" />
 
                         <TextBlock
                             Grid.Row="24"
@@ -883,7 +893,7 @@
                             Grid.Column="2"
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
-                            Text="{x:Static resx:ResUI.TbSettingsChinaUserTip}"
+                            Text="Базы Geo для ядер; интервал обновления также используется кэшем RUv1."
                             TextWrapping="Wrap" />
 
                         <TextBlock
@@ -904,7 +914,7 @@
                             Grid.Column="2"
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
-                            Text="{x:Static resx:ResUI.TbSettingsChinaUserTip}"
+                            Text="Обычный источник файлов .srs для sing-box. Предзагрузка RUv1 использует свой источник во вкладке QoL."
                             TextWrapping="Wrap" />
 
                         <TextBlock
@@ -925,7 +935,7 @@
                             Grid.Column="2"
                             Margin="{StaticResource Margin4}"
                             VerticalAlignment="Center"
-                            Text="{x:Static resx:ResUI.TbSettingsChinaUserTip}"
+                            Text="Источник шаблонов маршрутизации JSON; здесь не задаются адреса файлов .srs."
                             TextWrapping="Wrap" />
                     </Grid>
                 </ScrollViewer>
@@ -996,10 +1006,10 @@
                                 PlaceholderText="pac.txt"
                                 TextWrapping="Wrap" />
                             <Button
-                                x:Name="btnBrowseCustomSystemProxyPacPath"
-                                Margin="{StaticResource Margin4}"
-                                Content="{x:Static resx:ResUI.TbBrowse}" />
-                        </StackPanel>
+                             x:Name="btnBrowseCustomSystemProxyPacPath"
+                             Margin="{StaticResource Margin4}"
+                             Content="{x:Static resx:ResUI.TbBrowse}" />
+                         </StackPanel>
                     </StackPanel>
 
                     <TextBlock
@@ -1310,6 +1320,127 @@
                         Width="200"
                         Margin="{StaticResource Margin4}" />
                 </Grid>
+            </TabItem>
+            <TabItem x:Name="tabQol" Header="QoL">
+                <ScrollViewer VerticalScrollBarVisibility="Visible">
+                    <Grid
+                        Margin="{StaticResource Margin4}"
+                        ColumnDefinitions="2*,Auto,3*"
+                         RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                        <Grid.Styles>
+                            <Style Selector="TextBlock">
+                                <Setter Property="Margin" Value="{StaticResource Margin4}" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="TextWrapping" Value="Wrap" />
+                            </Style>
+                            <Style Selector="TextBlock.section">
+                                <Setter Property="Margin" Value="4,12,4,4" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                            <Style Selector="ToggleSwitch">
+                                <Setter Property="Margin" Value="{StaticResource Margin4}" />
+                                <Setter Property="HorizontalAlignment" Value="Left" />
+                            </Style>
+                            <Style Selector="TextBox">
+                                <Setter Property="Margin" Value="{StaticResource Margin4}" />
+                            </Style>
+                            <Style Selector="TextBox.number">
+                                <Setter Property="Width" Value="200" />
+                            </Style>
+                        </Grid.Styles>
+
+                        <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Classes="section" Text="История проверок" />
+                        <TextBlock Grid.Row="1" Text="Записывать результаты проверок" />
+                        <ToggleSwitch x:Name="chkRecordNodeCheckHistory" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="Записывать результаты проверок" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Успешная TCP-проверка подтверждает только доступность порта." />
+                        <TextBlock Grid.Row="2" Text="Последних проверок в подсказке" />
+                        <TextBox x:Name="txtNodeCheckRecentCount" Grid.Row="2" Grid.Column="1" Classes="number" IsEnabled="{Binding RecordNodeCheckHistory}" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="От 1 до 1000" />
+                        <TextBlock Grid.Row="3" Text="Хранить историю исчезнувших нод, дней" />
+                        <TextBox x:Name="txtNodeCheckRetentionDays" Grid.Row="3" Grid.Column="1" Classes="number" IsEnabled="{Binding RecordNodeCheckHistory}" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="От 1 до 3650" />
+
+                        <TextBlock Grid.Row="4" Grid.ColumnSpan="3" Classes="section" Text="Таблица после проверки" />
+                        <TextBlock Grid.Row="5" Text="Сортировать после проверки" />
+                        <ToggleSwitch x:Name="chkAutoSortAfterCheck" Grid.Row="5" Grid.Column="1" AutomationProperties.Name="Сортировать после проверки" />
+                        <TextBlock Grid.Row="6" Text="Сортировать по доле успехов" />
+                        <ToggleSwitch x:Name="chkSortChecksBySuccessRate" Grid.Row="6" Grid.Column="1" IsEnabled="{Binding AutoSortAfterCheck}" AutomationProperties.Name="Сортировать по доле успехов" />
+                        <TextBlock Grid.Row="6" Grid.Column="2" Text="Если выключено, сортирует по задержке." />
+                        <TextBlock Grid.Row="7" Text="Временно скрывать ноды без ответа" />
+                        <ToggleSwitch x:Name="chkHideFailedChecks" Grid.Row="7" Grid.Column="1" AutomationProperties.Name="Временно скрывать ноды без ответа" />
+                        <TextBlock Grid.Row="7" Grid.Column="2" Text="Сортировка по заголовку снова показывает скрытые ноды." />
+                        <TextBlock Grid.Row="8" Text="Показывать цвета подписок" />
+                        <ToggleSwitch x:Name="chkShowSubscriptionColors" Grid.Row="8" Grid.Column="1" AutomationProperties.Name="Показывать цвета подписок" />
+                        <TextBlock Grid.Row="9" Text="Маркер в столбце подписки" />
+                        <ToggleSwitch x:Name="chkShowSubscriptionColorInGroup" Grid.Row="9" Grid.Column="1" IsEnabled="{Binding ShowSubscriptionColors}" AutomationProperties.Name="Маркер в столбце подписки" />
+                        <TextBlock Grid.Row="10" Text="Маркер рядом с именем ноды" />
+                        <ToggleSwitch x:Name="chkShowSubscriptionColorInName" Grid.Row="10" Grid.Column="1" IsEnabled="{Binding ShowSubscriptionColors}" AutomationProperties.Name="Маркер рядом с именем ноды" />
+
+                        <TextBlock Grid.Row="11" Grid.ColumnSpan="3" Classes="section" Text="Подписки" />
+                        <TextBlock Grid.Row="12" Text="Удалять дубликаты после обновления" />
+                        <ToggleSwitch x:Name="chkDeduplicateAfterSubscriptionUpdate" Grid.Row="12" Grid.Column="1" AutomationProperties.Name="Удалять дубликаты после обновления" />
+                        <TextBlock Grid.Row="12" Grid.Column="2" Text="Удаляет копии внутри подписки. Активная нода и история проверок сохраняются." />
+
+                        <TextBlock Grid.Row="13" Grid.ColumnSpan="3" Classes="section" Text="Русские правила RUv1" />
+                        <TextBlock Grid.Row="14" Text="Предзагружать файлы RUv1" />
+                        <ToggleSwitch x:Name="chkEnableRussianRulesCache" Grid.Row="14" Grid.Column="1" AutomationProperties.Name="Предзагружать файлы RUv1" />
+                        <TextBlock Grid.Row="14" Grid.Column="2" Text="Пока ядро не запущено, клиент обращается к источнику напрямую." />
+                        <TextBlock x:Name="txtRussianRulesUpdated" Grid.Row="15" Grid.ColumnSpan="3" />
+                        <TextBlock Grid.Row="16" Grid.ColumnSpan="2" Text="Настройки v2rayN → Интервал обновления Geo"
+                                   TextDecorations="Underline" Cursor="Hand" Background="Transparent" HorizontalAlignment="Left"
+                                   Focusable="True" PointerPressed="GeoSettingsLink_PointerPressed" KeyDown="GeoSettingsLink_KeyDown" />
+                        <TextBlock Grid.Row="16" Grid.Column="2" Text="0 отключает автообновление и предупреждение о возрасте правил." />
+                        <TextBlock Grid.Row="17" Text="Источник RUv1 для sing-box" />
+                        <TextBox x:Name="txtRussianRulesSource" Grid.Row="17" Grid.Column="1" Grid.ColumnSpan="2" IsEnabled="{Binding EnableRussianRulesCache}" />
+                        <TextBlock Grid.Row="18" Text="Зеркала RUv1 для sing-box" />
+                        <TextBox x:Name="txtRussianRulesMirrors" Grid.Row="18" Grid.Column="1" Grid.ColumnSpan="2"
+                                 IsEnabled="{Binding EnableRussianRulesCache}" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="19" Grid.Column="1" Grid.ColumnSpan="2"
+                                   Text="По одному HTTPS-шаблону на строку. {0} — тип, {1} — имя с типом, {2} — имя без типа." />
+
+                        <TextBlock Grid.Row="20" Grid.ColumnSpan="3" Classes="section" Text="Проверка задержки" />
+                        <TextBlock Grid.Row="21" Text="Пробовать запасные HTTP-адреса" />
+                        <ToggleSwitch x:Name="chkEnableFallbackPingUrls" Grid.Row="21" Grid.Column="1" AutomationProperties.Name="Пробовать запасные HTTP-адреса" />
+                        <TextBlock Grid.Row="21" Grid.Column="2" Text="Запасные адреса могут увеличить время проверки." />
+                        <TextBlock Grid.Row="22" Text="Запасные адреса проверки" />
+                        <TextBox x:Name="txtFallbackPingUrls" Grid.Row="22" Grid.Column="1" Grid.ColumnSpan="2"
+                                 IsEnabled="{Binding EnableFallbackPingUrls}" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap"
+                                 PlaceholderText="Один адрес HTTP или HTTPS на строку" />
+
+                        <TextBlock Grid.Row="23" Grid.ColumnSpan="3" Classes="section" IsVisible="{Binding BlIsWindows}" Text="Системный прокси Windows" />
+                        <TextBlock Grid.Row="24" IsVisible="{Binding BlIsWindows}" Text="Управлять прокси при выходе" />
+                        <ToggleSwitch x:Name="chkEnableProxyExitCleanup" Grid.Row="24" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Управлять прокси при выходе" />
+                        <TextBlock Grid.Row="24" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="Оставленный прокси может мешать доступу к сети после остановки ядра." />
+                        <TextBlock Grid.Row="25" IsVisible="{Binding BlIsWindows}" Text="Действие при выходе" />
+                        <ComboBox x:Name="cmbProxyExitAction" Grid.Row="25" Grid.Column="1" Grid.ColumnSpan="2"
+                                  Margin="{StaticResource Margin4}" IsVisible="{Binding BlIsWindows}" IsEnabled="{Binding EnableProxyExitCleanup}">
+                            <ComboBoxItem Content="Сбросить прокси v2rayN" />
+                            <ComboBoxItem Content="Оставить прокси включённым" />
+                        </ComboBox>
+                        <TextBlock Grid.Row="26" IsVisible="{Binding BlIsWindows}" Text="Сбрасывать прокси после сбоя" />
+                        <ToggleSwitch x:Name="chkRecoverProxyOnStartup" Grid.Row="26" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Сбрасывать прокси после сбоя" />
+                        <TextBlock Grid.Row="26" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="При запуске проверяет адрес v2rayN и сбрасывает его только при свободном порте и остановленном ядре." />
+                        <StackPanel x:Name="zapretSettings" Grid.Row="27" Grid.ColumnSpan="3" IsVisible="{Binding BlIsWindows}">
+                            <TextBlock Classes="section" Text="TUN и zapret" />
+                            <TextBlock Text="Чтобы zapret не перехватывал трафик виртуального TUN, привяжите его к Ethernet или Wi-Fi." />
+                            <TextBlock Text="1. Выберите адаптер, через который ПК выходит в интернет." />
+                            <ComboBox
+                                x:Name="cmbZapretInterface"
+                                Margin="{StaticResource Margin4}"
+                                HorizontalAlignment="Left"
+                                AutomationProperties.Name="Физический адаптер для zapret"
+                                PlaceholderText="Выберите сетевой адаптер" />
+                            <TextBlock Text="2. Выберите свой .bat из папки Flowseal. Клиент сохранит копию рядом с исходным файлом." />
+                            <Button
+                                x:Name="btnZapretStrategy"
+                                Margin="{StaticResource Margin4}"
+                                Click="CreateZapretStrategy_Click"
+                                Content="Выбрать стратегию и создать копию…"
+                                IsEnabled="False" />
+                            <TextBlock x:Name="txtZapretStrategyStatus" IsVisible="{Binding #txtZapretStrategyStatus.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
             </TabItem>
         </TabControl>
     </DockPanel>

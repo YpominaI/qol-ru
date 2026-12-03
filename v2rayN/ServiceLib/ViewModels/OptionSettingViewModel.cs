@@ -43,6 +43,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     [Reactive] public partial bool AutoRun { get; set; }
     [Reactive] public partial bool EnableStatistics { get; set; }
     [Reactive] public partial bool KeepOlderDedupl { get; set; }
+    [Reactive] public partial bool DeduplicateAfterSubscriptionUpdate { get; set; }
     [Reactive] public partial bool DisplayRealTimeSpeed { get; set; }
     [Reactive] public partial bool EnableAutoAdjustMainLvColWidth { get; set; }
     [Reactive] public partial bool AutoHideStartup { get; set; }
@@ -54,8 +55,19 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     [Reactive] public partial int TrayMenuServersLimit { get; set; }
     [Reactive] public partial string CurrentFontFamily { get; set; }
     [Reactive] public partial int SpeedTestTimeout { get; set; }
+    [Reactive] public partial bool RecordNodeCheckHistory { get; set; }
+    [Reactive] public partial int NodeCheckRecentCount { get; set; }
+    [Reactive] public partial int NodeCheckRetentionDays { get; set; }
+    [Reactive] public partial bool AutoSortAfterCheck { get; set; }
+    [Reactive] public partial bool SortChecksBySuccessRate { get; set; }
+    [Reactive] public partial bool HideFailedChecks { get; set; }
+    [Reactive] public partial bool ShowSubscriptionColors { get; set; }
+    [Reactive] public partial bool ShowSubscriptionColorInName { get; set; }
+    [Reactive] public partial bool ShowSubscriptionColorInGroup { get; set; }
     [Reactive] public partial string SpeedTestUrl { get; set; }
     [Reactive] public partial string SpeedPingTestUrl { get; set; }
+    [Reactive] public partial bool EnableFallbackPingUrls { get; set; }
+    [Reactive] public partial string FallbackPingUrls { get; set; }
     [Reactive] public partial string UdpTestTarget { get; set; }
     [Reactive] public partial int MixedConcurrencyCount { get; set; }
     [Reactive] public partial bool EnableHWA { get; set; }
@@ -63,6 +75,9 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     [Reactive] public partial int MainGirdOrientation { get; set; }
     [Reactive] public partial string GeoFileSourceUrl { get; set; }
     [Reactive] public partial string SrsFileSourceUrl { get; set; }
+    [Reactive] public partial bool EnableRussianRulesCache { get; set; }
+    [Reactive] public partial string RussianRulesSource { get; set; }
+    [Reactive] public partial string RussianRulesMirrors { get; set; }
     [Reactive] public partial string RoutingRulesSourceUrl { get; set; }
     [Reactive] public partial string IPAPIUrl { get; set; }
     [Reactive] public partial string RootCertProvider { get; set; }
@@ -82,6 +97,9 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
 
     [Reactive] public partial bool NotProxyLocalAddress { get; set; }
     [Reactive] public partial string SystemProxyAdvancedProtocol { get; set; }
+    [Reactive] public partial bool EnableProxyExitCleanup { get; set; }
+    [Reactive] public partial bool RecoverProxyOnStartup { get; set; }
+    [Reactive] public partial int ProxyExitAction { get; set; }
     [Reactive] public partial string SystemProxyExceptions { get; set; }
     [Reactive] public partial string CustomSystemProxyPacPath { get; set; }
     [Reactive] public partial string CustomSystemProxyScriptPath { get; set; }
@@ -118,6 +136,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     #endregion CoreType
 
     public ReactiveCommand<RxVoid, RxVoid> SaveCmd { get; }
+    public bool OpenZapretSettings { get; init; }
 
     public OptionSettingViewModel()
     {
@@ -178,6 +197,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         EnableStatistics = _config.GuiItem.EnableStatistics;
         DisplayRealTimeSpeed = _config.GuiItem.DisplayRealTimeSpeed;
         KeepOlderDedupl = _config.GuiItem.KeepOlderDedupl;
+        DeduplicateAfterSubscriptionUpdate = _config.GuiItem.DeduplicateAfterSubscriptionUpdate;
         EnableAutoAdjustMainLvColWidth = _config.UiItem.EnableAutoAdjustMainLvColWidth;
         AutoHideStartup = _config.UiItem.AutoHideStartup;
         Hide2TrayWhenClose = _config.UiItem.Hide2TrayWhenClose;
@@ -188,15 +208,29 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         TrayMenuServersLimit = _config.GuiItem.TrayMenuServersLimit;
         CurrentFontFamily = _config.UiItem.CurrentFontFamily;
         SpeedTestTimeout = _config.SpeedTestItem.SpeedTestTimeout;
+        RecordNodeCheckHistory = _config.SpeedTestItem.RecordNodeCheckHistory;
+        NodeCheckRecentCount = _config.SpeedTestItem.NodeCheckRecentCount;
+        NodeCheckRetentionDays = _config.SpeedTestItem.NodeCheckRetentionDays;
+        AutoSortAfterCheck = _config.SpeedTestItem.AutoSortAfterCheck;
+        SortChecksBySuccessRate = _config.SpeedTestItem.SortChecksBySuccessRate;
+        HideFailedChecks = _config.SpeedTestItem.HideFailedChecks;
+        ShowSubscriptionColors = _config.UiItem.ShowSubscriptionColors;
+        ShowSubscriptionColorInName = _config.UiItem.ShowSubscriptionColorInName;
+        ShowSubscriptionColorInGroup = _config.UiItem.ShowSubscriptionColorInGroup;
         SpeedTestUrl = _config.SpeedTestItem.SpeedTestUrl;
         MixedConcurrencyCount = _config.SpeedTestItem.MixedConcurrencyCount;
         SpeedPingTestUrl = _config.SpeedTestItem.SpeedPingTestUrl;
+        EnableFallbackPingUrls = _config.SpeedTestItem.EnableFallbackPingUrls;
+        FallbackPingUrls = _config.SpeedTestItem.FallbackPingUrls ?? "";
         UdpTestTarget = _config.SpeedTestItem.UdpTestTarget;
         EnableHWA = _config.GuiItem.EnableHWA;
         SubConvertUrl = _config.ConstItem.SubConvertUrl;
         MainGirdOrientation = (int)_config.UiItem.MainGirdOrientation;
         GeoFileSourceUrl = _config.ConstItem.GeoSourceUrl;
         SrsFileSourceUrl = _config.ConstItem.SrsSourceUrl;
+        EnableRussianRulesCache = _config.ConstItem.EnableRussianRulesCache;
+        RussianRulesSource = _config.ConstItem.RussianRulesSource ?? Global.SingboxRulesetSources[1];
+        RussianRulesMirrors = _config.ConstItem.RussianRulesMirrors ?? RussianRulesCache.DefaultMirror;
         RoutingRulesSourceUrl = _config.ConstItem.RouteRulesTemplateSourceUrl;
         IPAPIUrl = _config.SpeedTestItem.IPAPIUrl;
         RootCertProvider = _config.GuiItem.RootCertProvider;
@@ -207,6 +241,9 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
 
         NotProxyLocalAddress = _config.SystemProxyItem.NotProxyLocalAddress;
         SystemProxyAdvancedProtocol = _config.SystemProxyItem.SystemProxyAdvancedProtocol;
+        EnableProxyExitCleanup = _config.SystemProxyItem.EnableProxyExitCleanup;
+        RecoverProxyOnStartup = _config.SystemProxyItem.RecoverProxyOnStartup;
+        ProxyExitAction = _config.SystemProxyItem.LeaveProxyOnExit ? 1 : 0;
         SystemProxyExceptions = _config.SystemProxyItem.SystemProxyExceptions;
         CustomSystemProxyPacPath = _config.SystemProxyItem.CustomSystemProxyPacPath;
         CustomSystemProxyScriptPath = _config.SystemProxyItem.CustomSystemProxyScriptPath;
@@ -357,6 +394,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         _config.GuiItem.EnableStatistics = EnableStatistics;
         _config.GuiItem.DisplayRealTimeSpeed = DisplayRealTimeSpeed;
         _config.GuiItem.KeepOlderDedupl = KeepOlderDedupl;
+        _config.GuiItem.DeduplicateAfterSubscriptionUpdate = DeduplicateAfterSubscriptionUpdate;
         _config.UiItem.EnableAutoAdjustMainLvColWidth = EnableAutoAdjustMainLvColWidth;
         _config.UiItem.AutoHideStartup = AutoHideStartup;
         _config.UiItem.Hide2TrayWhenClose = Hide2TrayWhenClose;
@@ -367,15 +405,29 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         _config.GuiItem.TrayMenuServersLimit = TrayMenuServersLimit;
         _config.UiItem.CurrentFontFamily = CurrentFontFamily;
         _config.SpeedTestItem.SpeedTestTimeout = SpeedTestTimeout;
+        _config.SpeedTestItem.RecordNodeCheckHistory = RecordNodeCheckHistory;
+        _config.SpeedTestItem.NodeCheckRecentCount = Math.Clamp(NodeCheckRecentCount, 1, NodeCheckHistoryManager.MaxRecentChecks);
+        _config.SpeedTestItem.NodeCheckRetentionDays = Math.Clamp(NodeCheckRetentionDays, 1, 3650);
+        _config.SpeedTestItem.AutoSortAfterCheck = AutoSortAfterCheck;
+        _config.SpeedTestItem.SortChecksBySuccessRate = SortChecksBySuccessRate;
+        _config.SpeedTestItem.HideFailedChecks = HideFailedChecks;
+        _config.UiItem.ShowSubscriptionColors = ShowSubscriptionColors;
+        _config.UiItem.ShowSubscriptionColorInName = ShowSubscriptionColorInName;
+        _config.UiItem.ShowSubscriptionColorInGroup = ShowSubscriptionColorInGroup;
         _config.SpeedTestItem.MixedConcurrencyCount = MixedConcurrencyCount;
         _config.SpeedTestItem.SpeedTestUrl = SpeedTestUrl;
         _config.SpeedTestItem.SpeedPingTestUrl = SpeedPingTestUrl;
+        _config.SpeedTestItem.EnableFallbackPingUrls = EnableFallbackPingUrls;
+        _config.SpeedTestItem.FallbackPingUrls = FallbackPingUrls;
         _config.SpeedTestItem.UdpTestTarget = UdpTestTarget;
         _config.GuiItem.EnableHWA = EnableHWA;
         _config.ConstItem.SubConvertUrl = SubConvertUrl;
         _config.UiItem.MainGirdOrientation = (EGirdOrientation)MainGirdOrientation;
         _config.ConstItem.GeoSourceUrl = GeoFileSourceUrl;
         _config.ConstItem.SrsSourceUrl = SrsFileSourceUrl;
+        _config.ConstItem.EnableRussianRulesCache = EnableRussianRulesCache;
+        _config.ConstItem.RussianRulesSource = RussianRulesSource;
+        _config.ConstItem.RussianRulesMirrors = RussianRulesMirrors ?? "";
         _config.ConstItem.RouteRulesTemplateSourceUrl = RoutingRulesSourceUrl;
         _config.SpeedTestItem.IPAPIUrl = IPAPIUrl;
         _config.GuiItem.RootCertProvider = RootCertProvider;
@@ -384,6 +436,9 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         _config.SystemProxyItem.SystemProxyExceptions = SystemProxyExceptions;
         _config.SystemProxyItem.NotProxyLocalAddress = NotProxyLocalAddress;
         _config.SystemProxyItem.SystemProxyAdvancedProtocol = SystemProxyAdvancedProtocol;
+        _config.SystemProxyItem.EnableProxyExitCleanup = EnableProxyExitCleanup;
+        _config.SystemProxyItem.RecoverProxyOnStartup = RecoverProxyOnStartup;
+        _config.SystemProxyItem.LeaveProxyOnExit = ProxyExitAction == 1;
         _config.SystemProxyItem.CustomSystemProxyPacPath = CustomSystemProxyPacPath;
         _config.SystemProxyItem.CustomSystemProxyScriptPath = CustomSystemProxyScriptPath;
 
