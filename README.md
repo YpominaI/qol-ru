@@ -4,7 +4,9 @@
 
 ## Как установить
 
-Скачайте ZIP для Windows x64 из [Releases](../../releases), распакуйте в отдельную папку и запустите `v2rayN.exe`. Клиент сам создаст настройки. Добавьте свои ноды или подписки.
+Скачайте ZIP для Windows x64 из [Releases](https://github.com/YpominaI/v2rayn-qol-ru/releases), распакуйте в отдельную папку и запустите `v2rayN.exe`. Клиент сам создаст настройки. Добавьте свои ноды или подписки.
+
+![Главное окно v2rayN QoL RU с демонстрационными нодами, результатами проверок и меню маршрутов RUv1](docs/main-window.png)
 
 ## Что добавили
 
@@ -42,6 +44,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -OfficialPac
 
 ## Обратная связь
 
-В [Issues](../../issues) укажите версию QoL, ядро, выбранный маршрут и состояние TUN и системного прокси. Для проблем с zapret укажите также версию Flowseal и название стратегии. Если прикладываете лог, уберите из него адреса нод, ссылки подписок и ключи.
+В [Issues](https://github.com/YpominaI/v2rayn-qol-ru/issues) укажите версию QoL, ядро, выбранный маршрут и состояние TUN и системного прокси. Для проблем с zapret укажите также версию Flowseal и название стратегии. Если прикладываете лог, уберите из него адреса нод, ссылки подписок и ключи.
 
 Форк основан на [v2rayN](https://github.com/2dust/v2rayN) и распространяется по [GPL-3.0](LICENSE). Правила RUv1 берутся из [Runetfreedom](https://github.com/runetfreedom/russia-v2ray-rules-dat). Версии, исходники и лицензии файлов в ZIP перечислены в [THIRD-PARTY.md](THIRD-PARTY.md).
