@@ -324,9 +324,24 @@ public class SpeedtestService(Config config, Func<SpeedTestResult, Task> updateF
         {
             ct.ThrowIfCancellationRequested();
             var core = CoreInfoManager.Instance.GetCoreInfo(group.Key);
-            if (CoreInfoManager.Instance.GetCoreExecFile(core, out var error).IsNotEmpty())
+            var corePath = CoreInfoManager.Instance.GetCoreExecFile(core, out var error);
+            if (corePath.IsNotEmpty())
             {
-                available.AddRange(group);
+                var rejected = group.Key == ECoreType.Xray
+                    ? await XrayBatchPreflight.GetRejectedAsync(group, corePath, core!.VersionArg, ct)
+                    : [];
+                available.AddRange(group.Where(item => !rejected.Contains(item)));
+                if (rejected.Count > 0)
+                {
+                    Logging.SaveLog($"{_tag}: skipped {rejected.Count} unencrypted VLESS profiles refused by Xray's transport security policy.");
+                }
+                foreach (var item in rejected)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await UpdateFunc(item.IndexId, ResUI.SpeedtestingSkip);
+                    completedIds.TryAdd(item.IndexId, null);
+                    complete(item);
+                }
                 continue;
             }
             await UpdateFunc("", error);
