@@ -64,12 +64,15 @@ try {
     foreach ($relative in 'EnableLoopback.exe', 'geoip-only-cn-private.dat', 'srss/geoip-cn.srs', 'srss/geosite-cn.srs', 'srss/geosite-geolocation-cn.srs') {
         [IO.File]::Delete((Join-Path "$stage/bin" $relative))
     }
-    Copy-Item -LiteralPath "$assets/AmazTool.exe", "$PSScriptRoot/LICENSE" -Destination $stage
+    Copy-Item -LiteralPath "$assets/AmazTool.exe" -Destination $stage
     foreach ($symbolFile in Get-ChildItem -LiteralPath $stage -Filter '*.pdb' -File -Recurse) {
         [IO.File]::Delete($symbolFile.FullName)
     }
 
-    Copy-Item -LiteralPath "$PSScriptRoot/THIRD-PARTY.md" -Destination "$stage/LICENSE-ThirdPartySources.txt"
+    $licenses = Join-Path $stage 'licenses'
+    $null = [IO.Directory]::CreateDirectory($licenses)
+    Copy-Item -LiteralPath "$PSScriptRoot/LICENSE" -Destination $licenses
+    Copy-Item -LiteralPath "$PSScriptRoot/THIRD-PARTY.md" -Destination "$licenses/LICENSE-ThirdPartySources.txt"
     Write-WindowsPackageLicenses $stage (Join-Path (Split-Path -Parent $project) 'obj/project.assets.json')
 
     foreach ($item in Get-ChildItem -LiteralPath $stage -Force -Recurse) {

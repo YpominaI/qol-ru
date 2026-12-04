@@ -22,4 +22,4 @@
 
 ## Среда выполнения и библиотеки
 
-Сборка включает .NET и библиотеки NuGet из проектов v2rayN. Версии прямых зависимостей указаны в [Directory.Packages.props](v2rayN/Directory.Packages.props). Тексты лицензий и уведомления из пакетов лежат в `LICENSE-Dependencies.txt` в ZIP; сведения об исходниках берутся из метаданных NuGet. Файлы `LICENSE-*.txt` содержат лицензии компонентов, полученных отдельно от NuGet.
+Сборка включает .NET и библиотеки NuGet из проектов v2rayN. Версии прямых зависимостей указаны в [Directory.Packages.props](v2rayN/Directory.Packages.props). В папке `licenses` в ZIP лежат лицензия клиента, `LICENSE-Dependencies.txt` с уведомлениями из NuGet и лицензии остальных компонентов.

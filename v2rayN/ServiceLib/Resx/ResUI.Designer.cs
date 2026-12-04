@@ -2669,6 +2669,17 @@ namespace ServiceLib.Resx {
                 return ResourceManager.GetString("SubRequestHeadersInvalid", resourceCulture);
             }
         }
+
+        public static string SubHwidToggle => ResourceManager.GetString("SubHwidToggle", resourceCulture);
+        public static string SubHwidTip => ResourceManager.GetString("SubHwidTip", resourceCulture);
+        public static string SubHwidDirectHttps => ResourceManager.GetString("SubHwidDirectHttps", resourceCulture);
+        public static string SubHwidDeviceUnavailable => ResourceManager.GetString("SubHwidDeviceUnavailable", resourceCulture);
+        public static string SubHwidRequired => ResourceManager.GetString("SubHwidRequired", resourceCulture);
+        public static string SubHwidDeviceLimit => ResourceManager.GetString("SubHwidDeviceLimit", resourceCulture);
+        public static string SubHwidRedirect => ResourceManager.GetString("SubHwidRedirect", resourceCulture);
+        public static string SubHwidImported => ResourceManager.GetString("SubHwidImported", resourceCulture);
+        public static string SubHwidAlreadyImported => ResourceManager.GetString("SubHwidAlreadyImported", resourceCulture);
+        public static string SubHappLinkUnsupported => ResourceManager.GetString("SubHappLinkUnsupported", resourceCulture);
         
         /// <summary>
         ///   查找类似 Optional. Example: {&quot;X-hwid&quot;: &quot;my_device&quot;}. Values override default headers for all URLs in this group, including the subscription conversion service. 的本地化字符串。

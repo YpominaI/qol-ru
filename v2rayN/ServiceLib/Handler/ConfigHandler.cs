@@ -1811,7 +1811,8 @@ public static class ConfigHandler
         foreach (var str in arrData)
         {
             //maybe sub
-            if (!isSub && (str.StartsWith(Global.HttpsProtocol) || str.StartsWith(Global.HttpProtocol)))
+            if (!isSub && (str.StartsWith(Global.HttpsProtocol, StringComparison.OrdinalIgnoreCase)
+                || str.StartsWith(Global.HttpProtocol, StringComparison.OrdinalIgnoreCase) || SubscriptionHwid.IsHappLink(str)))
             {
                 if (await AddSubItem(config, str) == 0)
                 {
@@ -2337,16 +2338,38 @@ public static class ConfigHandler
     /// <returns>0 if successful, -1 if failed</returns>
     public static async Task<int> AddSubItem(Config config, string url)
     {
-        //already exists
-        var count = await SQLiteHelper.Instance.TableAsync<SubItem>().CountAsync(e => e.Url == url);
-        if (count > 0)
+        url = url.Trim();
+        var useDeviceHwid = SubscriptionHwid.IsHappLink(url);
+        if (useDeviceHwid)
         {
+            if (!SubscriptionHwid.TryUnwrapHappLink(url, out var endpoint))
+            {
+                NoticeManager.Instance.SendMessageAndEnqueue(ResUI.SubHappLinkUnsupported);
+                return -1;
+            }
+            if (!OperatingSystem.IsWindows())
+            {
+                NoticeManager.Instance.Enqueue(ResUI.SubHwidDeviceUnavailable);
+                return -1;
+            }
+            url = endpoint!.AbsoluteUri;
+        }
+
+        //already exists
+        var existing = await SQLiteHelper.Instance.TableAsync<SubItem>().FirstOrDefaultAsync(e => e.Url == url);
+        if (existing is not null)
+        {
+            if (useDeviceHwid && !existing.UseDeviceHwid)
+            {
+                NoticeManager.Instance.Enqueue(ResUI.SubHwidAlreadyImported);
+            }
             return 0;
         }
         SubItem subItem = new()
         {
             Id = string.Empty,
-            Url = url
+            Url = url,
+            UseDeviceHwid = useDeviceHwid
         };
 
         var uri = Utils.TryUri(url);
@@ -2363,9 +2386,14 @@ public static class ConfigHandler
         }
 
         var queryVars = Utils.ParseQueryString(uri.Query);
-        subItem.Remarks = queryVars["remarks"] ?? "import_sub";
+        subItem.Remarks = queryVars["remarks"] ?? (useDeviceHwid ? uri.IdnHost : "import_sub");
 
-        return await AddSubItem(config, subItem);
+        var result = await AddSubItem(config, subItem);
+        if (result == 0 && useDeviceHwid)
+        {
+            NoticeManager.Instance.Enqueue(ResUI.SubHwidImported);
+        }
+        return result;
     }
 
     /// <summary>
@@ -2390,6 +2418,7 @@ public static class ConfigHandler
             item.AutoUpdateInterval = subItem.AutoUpdateInterval;
             item.UserAgent = subItem.UserAgent;
             item.RequestHeaders = subItem.RequestHeaders;
+            item.UseDeviceHwid = subItem.UseDeviceHwid;
             item.Sort = subItem.Sort;
             item.Filter = subItem.Filter;
             item.UpdateTime = subItem.UpdateTime;

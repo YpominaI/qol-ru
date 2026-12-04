@@ -1,4 +1,5 @@
 function Write-WindowsPackageLicenses([string]$Stage, [string]$AssetsFile) {
+    $licenses = Join-Path $Stage 'licenses'
     $sources = [ordered]@{
         Avalonia = 'https://raw.githubusercontent.com/AvaloniaUI/Avalonia/d3c867a9e2de379249b03dbeb3495bd7f076a81a/licence.md'
         'AvaloniaEdit' = 'https://raw.githubusercontent.com/AvaloniaUI/AvaloniaEdit/86fdebec4cff7affb0e14c7885df71d28edce777/LICENSE'
@@ -30,7 +31,7 @@ function Write-WindowsPackageLicenses([string]$Stage, [string]$AssetsFile) {
     }
 
     foreach ($source in $sources.GetEnumerator()) {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri $source.Value -OutFile (Join-Path $Stage "LICENSE-$($source.Key).txt")
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri $source.Value -OutFile (Join-Path $licenses "LICENSE-$($source.Key).txt")
     }
 
     $wintunPackage = Join-Path (Split-Path -Parent $Stage) 'wintun-0.14.1.zip'
@@ -46,7 +47,7 @@ function Write-WindowsPackageLicenses([string]$Stage, [string]$AssetsFile) {
         finally {
             $driver.Dispose()
         }
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($wintun.GetEntry('wintun/LICENSE.txt'), (Join-Path $Stage 'LICENSE-Wintun.txt'))
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($wintun.GetEntry('wintun/LICENSE.txt'), (Join-Path $licenses 'LICENSE-Wintun.txt'))
     }
     finally {
         $wintun.Dispose()
@@ -80,5 +81,5 @@ function Write-WindowsPackageLicenses([string]$Stage, [string]$AssetsFile) {
         }
         $notices.Add('')
     }
-    [IO.File]::WriteAllLines((Join-Path $Stage 'LICENSE-Dependencies.txt'), $notices, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllLines((Join-Path $licenses 'LICENSE-Dependencies.txt'), $notices, [Text.UTF8Encoding]::new($false))
 }

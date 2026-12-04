@@ -1905,6 +1905,36 @@
   <data name="SubRequestHeadersInvalid" xml:space="preserve">
     <value>Некорректные HTTP-заголовки. Используйте JSON-объект с уникальными именами заголовков и строковыми значениями. Имена и значения заголовков не должны содержать переносов строк</value>
   </data>
+  <data name="SubHwidToggle" xml:space="preserve">
+    <value>Отправлять HWID устройства</value>
+  </data>
+  <data name="SubHwidTip" xml:space="preserve">
+    <value>Для подписок с привязкой к устройству. Запрос отправляет идентификатор QoL RU, версию Windows и язык только по основному HTTPS-адресу.</value>
+  </data>
+  <data name="SubHwidDirectHttps" xml:space="preserve">
+    <value>Для HWID укажите прямой HTTPS-адрес подписки и отключите конвертацию.</value>
+  </data>
+  <data name="SubHwidDeviceUnavailable" xml:space="preserve">
+    <value>Не удалось получить HWID устройства. Автоматический HWID доступен в Windows.</value>
+  </data>
+  <data name="SubHwidRequired" xml:space="preserve">
+    <value>Сервер требует HWID. Включите «Отправлять HWID устройства» в настройках подписки.</value>
+  </data>
+  <data name="SubHwidDeviceLimit" xml:space="preserve">
+    <value>Достигнут лимит устройств. Удалите старое устройство в личном кабинете или обратитесь к провайдеру.</value>
+  </data>
+  <data name="SubHwidRedirect" xml:space="preserve">
+    <value>HWID не отправлен по адресу перенаправления. Укажите прямой HTTPS-адрес подписки от провайдера.</value>
+  </data>
+  <data name="SubHwidImported" xml:space="preserve">
+    <value>Ссылка Happ добавлена. При обновлении этой подписки будет отправляться HWID устройства.</value>
+  </data>
+  <data name="SubHwidAlreadyImported" xml:space="preserve">
+    <value>Подписка уже добавлена. Чтобы отправлять HWID, включите его в её настройках.</value>
+  </data>
+  <data name="SubHappLinkUnsupported" xml:space="preserve">
+    <value>Поддерживаются открытые ссылки happ://add/ с HTTPS-адресом. Для зашифрованной или привязанной к Happ ссылки запросите у провайдера прямой HTTPS-адрес.</value>
+  </data>
   <data name="TbSortingProcess" xml:space="preserve">
     <value>Процесс</value>
   </data>

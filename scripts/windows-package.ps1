@@ -28,8 +28,8 @@ function Assert-CleanZip([string]$Path, [switch]$RequireApp, [switch]$AllowLegac
                 throw "Duplicate entry or link in package: $($entry.FullName)"
             }
             if ($RequireApp -and $entry.Name -and
-                $name -notmatch '^(LICENSE(?:-[^/]+\.txt)?|[^/]+\.(exe|dll|png|icns|(?:deps|runtimeconfig)\.json)|bin/(?:[^/]+/)*[^/]+\.(exe|dll|dat|mmdb|metadb|srs))$' -and
-                !($AllowLegacyBuildFiles -and $name -match '^(update\.ps1|scripts/windows-package\.ps1|(?:bin/(?:[^/]+/)*)?[^/]+\.pdb)$')) {
+                $name -notmatch '^(licenses/LICENSE(?:-[^/]+\.txt)?|[^/]+\.(exe|dll|png|icns|(?:deps|runtimeconfig)\.json)|bin/(?:[^/]+/)*[^/]+\.(exe|dll|dat|mmdb|metadb|srs))$' -and
+                !($AllowLegacyBuildFiles -and $name -match '^(LICENSE(?:-[^/]+\.txt)?|update\.ps1|scripts/windows-package\.ps1|(?:bin/(?:[^/]+/)*)?[^/]+\.pdb)$')) {
                 throw "Unexpected file in package: $name"
             }
             if ($entry.FullName -ieq 'v2rayN.exe' -and $entry.Length -gt 0) {

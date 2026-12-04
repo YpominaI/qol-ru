@@ -63,12 +63,15 @@ public class HttpRequestHeadersHelperTests
         database.CreateTable<SubItem>();
 
         var item = database.Find<SubItem>("existing");
+        await item.UseDeviceHwid.Should().BeFalse();
         await HttpRequestHeadersHelper.TryParse(item.RequestHeaders, out var oldHeaders).Should().BeTrue();
         await oldHeaders.Count.Should().BeEqualTo(0);
 
         item.RequestHeaders = "{\"X-hwid\":\"my_device\"}";
+        item.UseDeviceHwid = true;
         database.Update(item);
         await database.Find<SubItem>(item.Id).RequestHeaders.Should().BeEqualTo(item.RequestHeaders);
+        await database.Find<SubItem>(item.Id).UseDeviceHwid.Should().BeTrue();
 
         item.RequestHeaders = "";
         database.Update(item);

@@ -60,7 +60,29 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             return;
         }
 
-        var url = SelectedSource.Url;
+        var url = SelectedSource.Url.TrimEx();
+        var useDeviceHwid = SelectedSource.UseDeviceHwid;
+        if (SubscriptionHwid.IsHappLink(url))
+        {
+            if (!SubscriptionHwid.TryUnwrapHappLink(url, out var endpoint))
+            {
+                NoticeManager.Instance.Enqueue(ResUI.SubHappLinkUnsupported);
+                return;
+            }
+            url = endpoint!.AbsoluteUri;
+            useDeviceHwid = true;
+        }
+        if (useDeviceHwid && !OperatingSystem.IsWindows())
+        {
+            NoticeManager.Instance.Enqueue(ResUI.SubHwidDeviceUnavailable);
+            return;
+        }
+        if (useDeviceHwid && (!SubscriptionHwid.TryGetEndpoint(url, out _) || SelectedSource.ConvertTarget.IsNotEmpty()))
+        {
+            NoticeManager.Instance.Enqueue(ResUI.SubHwidDirectHttps);
+            return;
+        }
+
         if (url.IsNotEmpty())
         {
             var uri = Utils.TryUri(url);
@@ -91,6 +113,8 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             return;
         }
         SelectedSource.DisplayColor = string.IsNullOrEmpty(color) ? null : color.ToUpperInvariant();
+        SelectedSource.Url = url;
+        SelectedSource.UseDeviceHwid = useDeviceHwid;
         SelectedSource.CustomCoreType = Enum.TryParse<ECoreType>(CustomCoreType, out var coreType) ? coreType : null;
         SelectedSource.PrevProfile = PrevProfile;
         SelectedSource.NextProfile = NextProfile;

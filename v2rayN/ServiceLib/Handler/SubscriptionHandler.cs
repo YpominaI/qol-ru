@@ -30,12 +30,10 @@ public static class SubscriptionHandler
                     continue;
                 }
 
-                // Create download handler
-                var downloadHandle = CreateDownloadHandler(item, hashCode, updateFunc);
                 await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartGettingSubscriptions}");
 
                 // Get all subscription content (main subscription + additional subscriptions)
-                var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle);
+                var result = await DownloadAllSubscriptions(config, item, blProxy, hashCode, updateFunc);
 
                 // Process download result
                 if (await ProcessDownloadResult(config, item.Id, result, hashCode, updateFunc))
@@ -44,6 +42,11 @@ public static class SubscriptionHandler
                 }
 
                 await updateFunc?.Invoke(false, "-------------------------------------------------------");
+            }
+            catch (SubscriptionHwidException ex)
+            {
+                await updateFunc?.Invoke(false, $"{item.Remarks}->{ex.Message}");
+                NoticeManager.Instance.Enqueue($"{item.Remarks}: {ex.Message}");
             }
             catch (Exception ex)
             {
@@ -72,7 +75,8 @@ public static class SubscriptionHandler
             return false;
         }
 
-        if (!url.StartsWith(Global.HttpsProtocol) && !url.StartsWith(Global.HttpProtocol))
+        if (!url.StartsWith(Global.HttpsProtocol, StringComparison.OrdinalIgnoreCase)
+            && !url.StartsWith(Global.HttpProtocol, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -80,17 +84,29 @@ public static class SubscriptionHandler
         return true;
     }
 
-    private static DownloadService CreateDownloadHandler(SubItem item, string hashCode, Func<bool, string, Task> updateFunc)
+    private static DownloadService CreateDownloadHandler(SubItem item, string hashCode, Func<bool, string, Task> updateFunc, bool primary)
     {
         if (!HttpRequestHeadersHelper.TryParse(item.RequestHeaders, out var requestHeaders))
         {
             throw new FormatException(ResUI.SubRequestHeadersInvalid);
         }
 
+        var useDeviceHwid = primary && item.UseDeviceHwid;
+        if (useDeviceHwid)
+        {
+            if (!SubscriptionHwid.TryGetEndpoint(item.Url.TrimEx(), out _) || item.ConvertTarget.IsNotEmpty())
+            {
+                throw new SubscriptionHwidException(ResUI.SubHwidDirectHttps);
+            }
+            SubscriptionHwid.AddDeviceHeaders(requestHeaders);
+        }
+
         var downloadHandle = new DownloadService
         {
             AcceptHeader = "*/*",
-            RequestHeaders = requestHeaders
+            RequestHeaders = requestHeaders,
+            CheckHwidResponse = primary && item.ConvertTarget.IsNullOrEmpty(),
+            UseDeviceHwid = useDeviceHwid,
         };
         downloadHandle.Error += (sender2, args) =>
         {
@@ -112,15 +128,17 @@ public static class SubscriptionHandler
         return result ?? string.Empty;
     }
 
-    private static async Task<string> DownloadAllSubscriptions(Config config, SubItem item, bool blProxy, DownloadService downloadHandle)
+    private static async Task<string> DownloadAllSubscriptions(Config config, SubItem item, bool blProxy, string hashCode, Func<bool, string, Task> updateFunc)
     {
         // Download main subscription content
-        var result = await DownloadMainSubscription(config, item, blProxy, downloadHandle);
+        var primary = CreateDownloadHandler(item, hashCode, updateFunc, primary: true);
+        var result = await DownloadMainSubscription(config, item, blProxy, primary);
 
         // Process additional subscription links (if any)
         if (item.ConvertTarget.IsNullOrEmpty() && item.MoreUrl.TrimEx().IsNotEmpty())
         {
-            result = await DownloadAdditionalSubscriptions(item, result, blProxy, downloadHandle);
+            var additional = CreateDownloadHandler(item, hashCode, updateFunc, primary: false);
+            result = await DownloadAdditionalSubscriptions(item, result, blProxy, additional);
         }
 
         return result;

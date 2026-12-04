@@ -1905,6 +1905,36 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="SubRequestHeadersInvalid" xml:space="preserve">
     <value>Invalid HTTP headers. Use a JSON object with unique header names and string values. Header names and values must not contain line breaks.</value>
   </data>
+  <data name="SubHwidToggle" xml:space="preserve">
+    <value>Send device HWID</value>
+  </data>
+  <data name="SubHwidTip" xml:space="preserve">
+    <value>For subscriptions that require device registration. Sends the QoL RU device ID, Windows version, and language only to the main HTTPS endpoint.</value>
+  </data>
+  <data name="SubHwidDirectHttps" xml:space="preserve">
+    <value>Use a direct HTTPS subscription URL and turn off subscription conversion to send a device HWID.</value>
+  </data>
+  <data name="SubHwidDeviceUnavailable" xml:space="preserve">
+    <value>Could not read the device HWID. Automatic HWID is available on Windows.</value>
+  </data>
+  <data name="SubHwidRequired" xml:space="preserve">
+    <value>The server requires a HWID. Turn on “Send device HWID” in the subscription settings.</value>
+  </data>
+  <data name="SubHwidDeviceLimit" xml:space="preserve">
+    <value>Device limit reached. Remove an old device in your account or contact your provider.</value>
+  </data>
+  <data name="SubHwidRedirect" xml:space="preserve">
+    <value>The HWID was not sent to the redirect destination. Enter the direct HTTPS subscription URL from your provider.</value>
+  </data>
+  <data name="SubHwidImported" xml:space="preserve">
+    <value>Happ link imported. This subscription will send the device HWID when updated.</value>
+  </data>
+  <data name="SubHwidAlreadyImported" xml:space="preserve">
+    <value>This subscription already exists. Turn on HWID in its settings to send the device ID.</value>
+  </data>
+  <data name="SubHappLinkUnsupported" xml:space="preserve">
+    <value>Open happ://add/ links with an HTTPS URL are supported. Ask your provider for a direct HTTPS URL for encrypted or Happ-bound links.</value>
+  </data>
   <data name="TbSortingProcess" xml:space="preserve">
     <value>Process</value>
   </data>

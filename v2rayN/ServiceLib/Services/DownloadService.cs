@@ -15,6 +15,9 @@ public class DownloadService
 
     public IReadOnlyDictionary<string, string>? RequestHeaders { get; init; }
 
+    internal bool CheckHwidResponse { get; init; }
+    internal bool UseDeviceHwid { get; init; }
+
     private static readonly string _tag = "DownloadService";
 
     /// <summary>
@@ -170,6 +173,10 @@ public class DownloadService
     /// </summary>
     public async Task<string?> TryDownloadString(string url, IWebProxy? webProxy, string userAgent, CancellationToken cancellationToken = default)
     {
+        if (UseDeviceHwid && !SubscriptionHwid.TryGetEndpoint(url, out _))
+        {
+            throw new SubscriptionHwidException(ResUI.SubHwidDirectHttps);
+        }
         try
         {
             var result1 = await DownloadStringAsync(url, webProxy, userAgent, cancellationToken);
@@ -177,6 +184,10 @@ public class DownloadService
             {
                 return result1;
             }
+        }
+        catch (SubscriptionHwidException)
+        {
+            throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -190,6 +201,11 @@ public class DownloadService
             {
                 Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
             }
+        }
+
+        if (UseDeviceHwid)
+        {
+            return null;
         }
 
         try
@@ -230,6 +246,7 @@ public class DownloadService
                 UseProxy = webProxy != null,
                 AutomaticDecompression = DecompressionMethods.All,
                 ConnectTimeout = webProxy is null ? Global.DirectDownloadConnect : Global.ProxyDownloadConnect,
+                AllowAutoRedirect = !UseDeviceHwid,
             };
             var certificateChainPolicy = CertPemManager.Instance.BuildCertificateChainPolicy();
             if (certificateChainPolicy != null)
@@ -262,7 +279,34 @@ public class DownloadService
             timeoutCts.CancelAfter(webProxy is null ? Global.DirectFetch : Global.ProxyFetch);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-            return await client.GetStringAsync(url, linkedCts.Token);
+            if (!CheckHwidResponse && !UseDeviceHwid)
+            {
+                return await client.GetStringAsync(uri, linkedCts.Token);
+            }
+
+            var target = uri;
+            for (var redirects = 0; ; redirects++)
+            {
+                using var response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, linkedCts.Token);
+                SubscriptionHwid.CheckResponse(response);
+                if (!UseDeviceHwid || response.StatusCode is not (HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+                    or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect))
+                {
+                    response.EnsureSuccessStatusCode();
+                    return await response.Content.ReadAsStringAsync(linkedCts.Token);
+                }
+
+                if (redirects >= 5 || response.Headers.Location is not { } location
+                    || !Uri.TryCreate(target, location, out var redirected) || !SubscriptionHwid.IsSameEndpointOrigin(uri, redirected))
+                {
+                    throw new SubscriptionHwidException(ResUI.SubHwidRedirect);
+                }
+                target = redirected;
+            }
+        }
+        catch (SubscriptionHwidException)
+        {
+            throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
