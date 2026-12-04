@@ -3,10 +3,11 @@ namespace ServiceLib.Manager;
 public class ProfileExManager
 {
     private static readonly Lazy<ProfileExManager> _instance = new(() => new());
-    private ConcurrentBag<ProfileExItem> _lstProfileEx = [];
+    private Dictionary<string, ProfileExItem> _profilesById = new(StringComparer.Ordinal);
     private readonly Lock _profileLock = new();
     private readonly HashSet<string> _dirtyIds = [];
     private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private int? _maxSort;
     public static ProfileExManager Instance => _instance.Value;
     private static readonly string _tag = "ProfileExHandler";
 
@@ -20,36 +21,51 @@ public class ProfileExManager
         await InitData();
     }
 
-    public async Task<ConcurrentBag<ProfileExItem>> GetProfileExs()
+    public Task<ProfileExItem[]> GetProfileExs()
     {
-        return await Task.FromResult(_lstProfileEx);
+        lock (_profileLock)
+        {
+            return Task.FromResult(_profilesById.Values.Select(CopyProfileEx).ToArray());
+        }
     }
 
     private async Task InitData()
     {
-        await SQLiteHelper.Instance.ExecuteAsync($"delete from ProfileExItem where indexId not in ( select indexId from ProfileItem )");
+        await SQLiteHelper.Instance.ExecuteAsync("delete from ProfileExItem where indexId is null or indexId not in (select indexId from ProfileItem)");
 
-        _lstProfileEx = new(await SQLiteHelper.Instance.TableAsync<ProfileExItem>().ToListAsync());
-    }
-
-    private ProfileExItem AddProfileEx(string indexId)
-    {
-        var profileEx = new ProfileExItem()
+        var profiles = await SQLiteHelper.Instance.TableAsync<ProfileExItem>().ToListAsync();
+        lock (_profileLock)
         {
-            IndexId = indexId,
-            Delay = 0,
-            Speed = 0,
-            Sort = 0,
-            Message = string.Empty
-        };
-        _lstProfileEx.Add(profileEx);
-        return profileEx;
+            _profilesById = profiles.ToDictionary(item => item.IndexId, StringComparer.Ordinal);
+            _maxSort = null;
+        }
     }
 
-    private ProfileExItem GetProfileExItem(string? indexId)
+    private ProfileExItem GetOrAddProfileEx(string indexId)
     {
-        return _lstProfileEx.FirstOrDefault(t => t.IndexId == indexId) ?? AddProfileEx(indexId);
+        if (_profilesById.TryGetValue(indexId, out var item))
+        {
+            return item;
+        }
+
+        item = new ProfileExItem { IndexId = indexId, Message = string.Empty };
+        _profilesById.Add(indexId, item);
+        if (_maxSort is < 0)
+        {
+            _maxSort = 0;
+        }
+        return item;
     }
+
+    private static ProfileExItem CopyProfileEx(ProfileExItem item) => new()
+    {
+        IndexId = item.IndexId,
+        Delay = item.Delay,
+        Speed = item.Speed,
+        Sort = item.Sort,
+        Message = item.Message,
+        IpInfo = item.IpInfo,
+    };
 
     public async Task ClearAll()
     {
@@ -59,8 +75,9 @@ public class ProfileExManager
             await SQLiteHelper.Instance.ExecuteAsync("delete from ProfileExItem");
             lock (_profileLock)
             {
-                _lstProfileEx = [];
+                _profilesById.Clear();
                 _dirtyIds.Clear();
+                _maxSort = null;
             }
         }
         finally
@@ -77,16 +94,7 @@ public class ProfileExManager
         {
             lock (_profileLock)
             {
-                pending = _lstProfileEx.Where(item => _dirtyIds.Contains(item.IndexId))
-                    .Select(item => new ProfileExItem
-                    {
-                        IndexId = item.IndexId,
-                        Delay = item.Delay,
-                        Speed = item.Speed,
-                        Sort = item.Sort,
-                        Message = item.Message,
-                        IpInfo = item.IpInfo,
-                    }).ToArray();
+                pending = _dirtyIds.Select(id => CopyProfileEx(_profilesById[id])).ToArray();
                 _dirtyIds.Clear();
             }
             if (pending.Length > 0)
@@ -122,7 +130,7 @@ public class ProfileExManager
         }
         lock (_profileLock)
         {
-            update(GetProfileExItem(indexId));
+            update(GetOrAddProfileEx(indexId));
             _dirtyIds.Add(indexId);
         }
     }
@@ -131,24 +139,32 @@ public class ProfileExManager
     public void SetTestSpeed(string indexId, decimal speed) => UpdateProfileEx(indexId, item => item.Speed = speed);
     public void SetTestMessage(string indexId, string message) => UpdateProfileEx(indexId, item => item.Message = message);
     public void SetTestIpInfo(string indexId, string ipInfo) => UpdateProfileEx(indexId, item => item.IpInfo = ipInfo);
-    public void SetSort(string indexId, int sort) => UpdateProfileEx(indexId, item => item.Sort = sort);
-
-    public int GetSort(string indexId)
+    public void SetSort(string indexId, int sort)
     {
-        var profileEx = _lstProfileEx.FirstOrDefault(t => t.IndexId == indexId);
-        if (profileEx == null)
+        UpdateProfileEx(indexId, item =>
         {
-            return 0;
+            if (_maxSort is int maxSort)
+            {
+                // Recompute only if the previous maximum may have decreased.
+                _maxSort = item.Sort == maxSort && sort < maxSort ? null : Math.Max(maxSort, sort);
+            }
+            item.Sort = sort;
+        });
+    }
+
+    public int GetSort(string? indexId)
+    {
+        lock (_profileLock)
+        {
+            return indexId is not null && _profilesById.TryGetValue(indexId, out var item) ? item.Sort : 0;
         }
-        return profileEx.Sort;
     }
 
     public int GetMaxSort()
     {
-        if (_lstProfileEx.Count <= 0)
+        lock (_profileLock)
         {
-            return 0;
+            return _maxSort ??= _profilesById.Count == 0 ? 0 : _profilesById.Values.Max(item => item.Sort);
         }
-        return _lstProfileEx.Max(t => t?.Sort ?? 0);
     }
 }
