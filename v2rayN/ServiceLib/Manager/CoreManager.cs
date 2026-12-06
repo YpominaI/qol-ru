@@ -64,12 +64,14 @@ public class CoreManager
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
     public bool HasRunningCore => _processService is { HasExited: false };
 
-    public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
+    internal enum LoadResult { NoChange, Started, TunStartFailed }
+
+    internal async Task<LoadResult> LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
         if (mainContext == null)
         {
             await UpdateFunc(false, ResUI.CheckServerSettings);
-            return;
+            return LoadResult.NoChange;
         }
 
         (mainContext, preContext) = await ResolveRussianRoutingAsync(mainContext, preContext, HasRunningCore, async warning =>
@@ -84,7 +86,7 @@ public class CoreManager
         if (result.Success != true)
         {
             await UpdateFunc(true, result.Msg);
-            return;
+            return LoadResult.NoChange;
         }
 
         await UpdateFunc(false, $"{node.GetSummary()}");
@@ -100,8 +102,26 @@ public class CoreManager
         }
 
         await CoreStart(mainContext);
-        await WaitForProxyPort(preContext);
+        if (preContext is { IsTunEnabled: true }
+            && (_processService is not { HasExited: false } || !await WaitForProxyPort(preContext.Node.Port)))
+        {
+            const string message = "TUN не включён: локальный прокси SOCKS5 не ответил.";
+            await UpdateFunc(false, message);
+            NoticeManager.Instance.Enqueue(message);
+            AppManager.Instance.RunningCoreType = mainContext.RunCoreType;
+            AppEvents.RussianRulesCacheChanged.Publish();
+            return LoadResult.TunStartFailed;
+        }
         await CoreStartPreService(preContext);
+        if (preContext is { IsTunEnabled: true } && _processPreService is not { HasExited: false })
+        {
+            const string message = "TUN не включён: не удалось запустить ядро sing-box.";
+            await UpdateFunc(false, message);
+            NoticeManager.Instance.Enqueue(message);
+            AppManager.Instance.RunningCoreType = mainContext.RunCoreType;
+            AppEvents.RussianRulesCacheChanged.Publish();
+            return LoadResult.TunStartFailed;
+        }
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
         AppEvents.RussianRulesCacheChanged.Publish();
@@ -110,6 +130,7 @@ public class CoreManager
         {
             await UpdateFunc(true, $"{node.GetSummary()}");
         }
+        return LoadResult.Started;
     }
 
     internal static async Task<(CoreConfigContext Main, CoreConfigContext? Pre)> ResolveRussianRoutingAsync(
@@ -217,6 +238,13 @@ public class CoreManager
     {
         try
         {
+            if (_processPreService != null)
+            {
+                await _processPreService.StopAsync();
+                _processPreService.Dispose();
+                _processPreService = null;
+            }
+
             if (_linuxSudo)
             {
                 await CoreAdminManager.Instance.KillProcessAsLinuxSudo();
@@ -230,12 +258,6 @@ public class CoreManager
                 _processService = null;
             }
 
-            if (_processPreService != null)
-            {
-                await _processPreService.StopAsync();
-                _processPreService.Dispose();
-                _processPreService = null;
-            }
         }
         catch (Exception ex)
         {
@@ -285,21 +307,11 @@ public class CoreManager
         await _updateFunc?.Invoke(notify, msg);
     }
 
-    private static async Task WaitForProxyPort(CoreConfigContext? preContext)
+    internal static async Task<bool> WaitForProxyPort(int port, TimeSpan? timeout = null)
     {
-        if (preContext is null)
-        {
-            return;
-        }
-        if (!preContext.IsTunEnabled)
-        {
-            return;
-        }
-
-        using var rootCts = new CancellationTokenSource(Global.LocalFetch);
+        using var rootCts = new CancellationTokenSource(timeout ?? Global.LocalFetch);
         var rootToken = rootCts.Token;
 
-        var port = preContext.Node.Port;
         // SOCKS5 client greeting: VER=5, NMETHODS=1, METHOD=0x00 (no auth)
         ReadOnlyMemory<byte> greeting = new byte[] { 0x05, 0x01, 0x00 };
         var buf = new byte[2];
@@ -317,41 +329,25 @@ public class CoreManager
 
                 await stream.WriteAsync(greeting, linkedToken);
 
-                var read = await stream.ReadAsync(buf.AsMemory(0, 2), linkedToken);
+                await stream.ReadExactlyAsync(buf, linkedToken);
 
                 // Server selection: VER=5, METHOD=0x00 — proxy is fully ready
-                if (read == 2 && buf[0] == 0x05)
+                if (buf[0] == 0x05 && buf[1] == 0x00)
                 {
-                    return;
+                    return true;
                 }
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
             {
-                if (!rootToken.IsCancellationRequested)
-                {
-                    continue;
-                }
-                Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
-                return;
+                // The process may still be starting.
             }
-            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+            if (!rootToken.IsCancellationRequested)
             {
-                // Connection refused, proxy not ready yet, wait 50ms before retrying
-                try
-                {
-                    await Task.Delay(50, rootToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
-                    return;
-                }
-            }
-            catch
-            {
-                // Ignore other exceptions and continue
+                await Task.Delay(50);
             }
         }
+        Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
+        return false;
     }
 
     #endregion Private

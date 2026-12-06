@@ -25,7 +25,7 @@ public partial class CoreConfigV2rayService
 
                 dnsObj["tag"] = Global.DnsTag;
                 _coreConfig.dns = JsonUtils.Deserialize<Dns4Ray>(JsonUtils.Serialize(dnsObj));
-                _coreConfig.routing.rules.Add(new RulesItem4Ray
+                _coreConfig.routing.rules.Insert(0, new RulesItem4Ray
                 {
                     type = "field",
                     inboundTag = [Global.DnsTag],
@@ -99,7 +99,7 @@ public partial class CoreConfigV2rayService
                 .ToList();
             if (directDnsTags.Count > 0)
             {
-                _coreConfig.routing.rules.Add(new()
+                _coreConfig.routing.rules.Insert(0, new()
                 {
                     type = "field",
                     inboundTag = directDnsTags,
@@ -109,7 +109,7 @@ public partial class CoreConfigV2rayService
 
             var finalRule = BuildFinalRule();
             dnsItem.tag = Global.DnsTag;
-            _coreConfig.routing.rules.Add(new()
+            _coreConfig.routing.rules.Insert(directDnsTags.Count > 0 ? 1 : 0, new()
             {
                 type = "field",
                 inboundTag = [Global.DnsTag],

@@ -452,7 +452,11 @@ public partial class StatusBarViewModel : MyReactiveObject
             if (Utils.IsWindows())
             {
                 _config.TunModeItem.EnableTun = false;
-                await AppManager.Instance.RebootAsAdmin();
+                if (!await AppManager.Instance.RebootAsAdmin(enableTun: true))
+                {
+                    EnableTun = false;
+                    NoticeManager.Instance.Enqueue("TUN не включён: не удалось получить права администратора.");
+                }
                 return;
             }
             else

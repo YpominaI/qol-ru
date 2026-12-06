@@ -74,6 +74,11 @@ public sealed class AppManager
             return false;
         }
         _config = config;
+        if (OperatingSystem.IsWindows() && Utils.IsAdministrator()
+            && Environment.GetCommandLineArgs().Contains(Global.EnableTunOnRestart))
+        {
+            config.TunModeItem.EnableTun = true;
+        }
         Thread.CurrentThread.CurrentUICulture = new(_config.UiItem.CurrentLanguage);
         if (OperatingSystem.IsWindows() && config.SystemProxyItem.RecoverProxyOnStartup && !config.SystemProxyItem.LeaveProxyOnExit)
         {
@@ -165,10 +170,14 @@ public sealed class AppManager
         AppEvents.ShutdownRequested.Publish(byUser);
     }
 
-    public async Task RebootAsAdmin()
+    public async Task<bool> RebootAsAdmin(bool enableTun = false)
     {
-        ProcUtils.RebootAsAdmin();
+        if (!ProcUtils.RebootAsAdmin(enableTun: enableTun))
+        {
+            return false;
+        }
         await AppManager.Instance.AppExitAsync(true);
+        return true;
     }
 
     #endregion App

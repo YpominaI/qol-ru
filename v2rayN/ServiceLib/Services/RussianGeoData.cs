@@ -13,6 +13,11 @@ internal static class RussianGeoData
         {
             return path;
         }
+        path = Utils.GetBinPath($"ruv1-bundled-{type}.dat");
+        if (ContainsTags(path, tags))
+        {
+            return path;
+        }
         path = Utils.GetBinPath($"{type}.dat");
         return ContainsTags(path, tags) ? path : null;
     }
@@ -96,9 +101,14 @@ internal static class RussianGeoData
 
         foreach (var group in RussianRulesCache.GetPresetTags(routing).GroupBy(tag => tag[..tag.IndexOf('-')]))
         {
-            var file = FileName(group.Key);
             var tags = group.Select(tag => tag[(group.Key.Length + 1)..]).ToArray();
-            if (!ContainsTags(Utils.GetBinPath(file), tags))
+            var path = GetLocalPath(group.Key, tags);
+            if (path == null)
+            {
+                continue;
+            }
+            var file = Path.GetFileName(path);
+            if (file == $"{group.Key}.dat")
             {
                 continue;
             }

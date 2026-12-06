@@ -17,6 +17,7 @@
 | `Country.mmdb` | [Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip), CC BY-SA 4.0; данные [GeoLite2 от MaxMind](https://www.maxmind.com/) |
 | `geoip.metadb` | [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) |
 | `bin/srss/*.srs` | [GeoIP](https://github.com/2dust/sing-box-rules/tree/rule-set-geoip) и [Geosite](https://github.com/2dust/sing-box-rules/tree/rule-set-geosite) из проекта 2dust/sing-box-rules; правила преобразованы из Loyalsoldier/v2ray-rules-dat |
+| `bin/ruv1-bundled-*.dat`, `bin/srss/ruv1/*.srs` | [Runetfreedom, выпуск 202612061225](https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/tag/202612061225), GPL-3.0. Сборка проверяет SHA-256 исходных архивов и баз. |
 
 Утилита Telerik `EnableLoopback.exe` для настройки UWP в ZIP не входит. Чтобы пользоваться этим пунктом меню, поместите утилиту из официальной поставки v2rayN в папку `bin`.
 

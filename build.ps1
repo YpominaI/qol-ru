@@ -2,12 +2,14 @@
 param(
     [Parameter(Mandatory)] [string]$OfficialPackage,
     [string]$OutputDir,
-    [string]$DotNet = 'dotnet'
+    [string]$DotNet = 'dotnet',
+    [string]$RussianRulesPackageDir
 )
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/scripts/windows-package.ps1"
 . "$PSScriptRoot/scripts/windows-licenses.ps1"
+. "$PSScriptRoot/scripts/windows-ruv1.ps1"
 if (!$OutputDir) { $OutputDir = Join-Path $PSScriptRoot '..\v2rayN-qol-builds' }
 
 function Publish-PackageFile([string]$Source, [string]$Destination) {
@@ -64,6 +66,7 @@ try {
     foreach ($relative in 'EnableLoopback.exe', 'geoip-only-cn-private.dat', 'srss/geoip-cn.srs', 'srss/geosite-cn.srs', 'srss/geosite-geolocation-cn.srs') {
         [IO.File]::Delete((Join-Path "$stage/bin" $relative))
     }
+    Add-BundledRussianRules "$stage/bin" $work $RussianRulesPackageDir
     Copy-Item -LiteralPath "$assets/AmazTool.exe" -Destination $stage
     foreach ($symbolFile in Get-ChildItem -LiteralPath $stage -Filter '*.pdb' -File -Recurse) {
         [IO.File]::Delete($symbolFile.FullName)

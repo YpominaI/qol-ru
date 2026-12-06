@@ -130,6 +130,37 @@ public class RussianRoutingPresetsTests
     }
 
     [Test]
+    public async Task BlockedPreset_ShouldRouteInternalDnsBeforeUserRulesWithoutChangingPublicDnsIpRule()
+    {
+        using var db = new SQLiteConnection(":memory:");
+        db.CreateTable<RoutingItem>();
+        RussianRoutingPresets.Install(db, null, false);
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
+        var context = CoreConfigTestFactory.CreateContext(config, CoreConfigTestFactory.CreateVmessNode(ECoreType.Xray), ECoreType.Xray) with
+        {
+            RoutingItem = db.Find<RoutingItem>("qol-ruv1-blocked"),
+        };
+        var result = await CoreConfigHandler.GenerateClientConfig(context, null);
+        await result.Success.Should().BeTrue();
+        var rules = JsonUtils.ParseJson(result.Data!.ToString())!["routing"]!["rules"]!.AsArray().OfType<JsonObject>().ToList();
+        var directDns = rules.Single(rule => rule["inboundTag"]?.AsArray()
+            .Any(tag => tag!.GetValue<string>().StartsWith(Global.DirectDnsTag, StringComparison.Ordinal)) == true);
+        var proxyDns = rules.Single(rule => rule["inboundTag"]?.AsArray()
+            .Any(tag => tag!.GetValue<string>() == Global.DnsTag) == true);
+        var publicDns = rules.Single(rule => rule["ip"]?.AsArray()
+            .Any(ip => ip!.GetValue<string>() == "1.1.1.1") == true);
+        var catchAll = rules.Single(rule => rule["port"]?.GetValue<string>() == "0-65535");
+
+        await directDns["outboundTag"]!.GetValue<string>().Should().BeEqualTo(Global.DirectTag);
+        await proxyDns["outboundTag"]!.GetValue<string>().Should().BeEqualTo(Global.ProxyTag);
+        await publicDns["outboundTag"]!.GetValue<string>().Should().BeEqualTo(Global.ProxyTag);
+        await catchAll["outboundTag"]!.GetValue<string>().Should().BeEqualTo(Global.DirectTag);
+        await (rules.IndexOf(directDns) < rules.IndexOf(proxyDns)
+            && rules.IndexOf(proxyDns) < rules.IndexOf(publicDns)
+            && rules.IndexOf(publicDns) < rules.IndexOf(catchAll)).Should().BeTrue();
+    }
+
+    [Test]
     public async Task Resolve_ShouldUseTheSameRussianGeositeFileForRoutingAndDns()
     {
         var config = CoreConfigTestFactory.CreateConfig(ECoreType.Xray);
@@ -145,7 +176,8 @@ public class RussianRoutingPresetsTests
                     """,
             },
         };
-        var path = Path.Combine(AppContext.BaseDirectory, "bin", "ruv1-geosite.dat");
+        var path = Path.Combine(AppContext.BaseDirectory, "bin", "ruv1-bundled-geosite.dat");
+        var cachedPath = Path.Combine(AppContext.BaseDirectory, "bin", "ruv1-geosite.dat");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using (var stream = File.Open(path, FileMode.CreateNew))
         using (var writer = new BinaryWriter(stream))
@@ -178,13 +210,18 @@ public class RussianRoutingPresetsTests
                 .SelectMany(rule => rule!["domain"]?.AsArray().Select(domain => domain!.GetValue<string>()) ?? [])
                 .ToArray();
 
-            var expected = new[] { "ext:ruv1-geosite.dat:ru-blocked", "ext:ruv1-geosite.dat:ru-available-only-inside" };
+            var expected = new[] { "ext:ruv1-bundled-geosite.dat:ru-blocked", "ext:ruv1-bundled-geosite.dat:ru-available-only-inside" };
             await dnsDomains.Should().BeEquivalentTo(expected);
             await routingDomains.Should().BeEquivalentTo(expected);
+
+            File.Copy(path, cachedPath);
+            await RussianGeoData.GetLocalPath("geosite", ["ru-blocked", "ru-available-only-inside"])
+                .Should().BeEqualTo(cachedPath);
         }
         finally
         {
             File.Delete(path);
+            File.Delete(cachedPath);
         }
     }
 

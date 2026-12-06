@@ -46,14 +46,14 @@ public static class ProcUtils
         return null;
     }
 
-    public static bool RebootAsAdmin(bool blAdmin = true)
+    public static bool RebootAsAdmin(bool blAdmin = true, bool enableTun = false)
     {
         try
         {
             ProcessStartInfo startInfo = new()
             {
                 UseShellExecute = true,
-                Arguments = Global.RebootAs,
+                Arguments = enableTun ? $"{Global.RebootAs} {Global.EnableTunOnRestart}" : Global.RebootAs,
                 WorkingDirectory = Utils.StartupPath(),
                 FileName = Utils.GetExePath().AppendQuotes(),
                 Verb = blAdmin ? "runas" : null,

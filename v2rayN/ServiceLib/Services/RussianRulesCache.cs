@@ -22,9 +22,19 @@ public static class RussianRulesCache
 
     internal static string? GetLocalPath(string tag)
     {
-        if (IsCached(tag))
+        if (!IsGeoTag(tag))
         {
-            return GetPath(tag);
+            return null;
+        }
+        var cachedPath = GetPath(tag);
+        if (IsValidFile(cachedPath))
+        {
+            return cachedPath;
+        }
+        var bundledPath = Path.Combine(Utils.GetBinPath("srss"), "ruv1", $"{tag}.srs");
+        if (IsValidFile(bundledPath))
+        {
+            return bundledPath;
         }
 
         if (tag is "geoip-private" or "geosite-private" or "geosite-category-ads-all")
@@ -60,14 +70,11 @@ public static class RussianRulesCache
     {
         try
         {
-            var directory = Path.GetDirectoryName(GetPath("geoip-ru"))!;
-            if (!Directory.Exists(directory))
-            {
-                return null;
-            }
-
-            return Directory.EnumerateFiles(directory, "*.srs")
-                .Where(file => Path.GetFileNameWithoutExtension(file) is { } tag && IsGeoTag(tag) && IsCached(tag))
+            var srs = Utils.GetBinPath("srss");
+            return new[] { Path.Combine(srs, "runetfreedom"), Path.Combine(srs, "ruv1") }
+                .Where(Directory.Exists)
+                .SelectMany(directory => Directory.EnumerateFiles(directory, "*.srs"))
+                .Where(file => IsGeoTag(Path.GetFileNameWithoutExtension(file)) && IsValidFile(file))
                 .Select(file => (DateTime?)File.GetLastWriteTime(file)).Max();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

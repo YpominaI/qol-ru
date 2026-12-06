@@ -28,6 +28,7 @@ function Write-WindowsPackageLicenses([string]$Stage, [string]$AssetsFile) {
         'Loyalsoldier-geoip' = 'https://raw.githubusercontent.com/Loyalsoldier/geoip/master/LICENSE'
         'Loyalsoldier-v2ray-rules-dat' = 'https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/master/LICENSE'
         'MetaCubeX-meta-rules-dat' = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/master/LICENSE'
+        'Runetfreedom-RUv1' = 'https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/f175e3f94891dbc1bb88edfc2d9d85f5a9051a23/LICENSE'
     }
 
     foreach ($source in $sources.GetEnumerator()) {
