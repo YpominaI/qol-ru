@@ -642,8 +642,9 @@ public static class ConfigHandler
     /// <param name="config">Current configuration</param>
     /// <param name="profileItem">Profile item with the file path in Address</param>
     /// <param name="blDelete">Whether to delete the source file after copying</param>
+    /// <param name="toFile">Whether to write the profile to the database immediately</param>
     /// <returns>0 if successful, -1 if failed</returns>
-    public static async Task<int> AddCustomServer(Config config, ProfileItem profileItem, bool blDelete)
+    public static async Task<int> AddCustomServer(Config config, ProfileItem profileItem, bool blDelete, bool toFile = true)
     {
         var fileName = profileItem.Address;
         if (!File.Exists(fileName))
@@ -675,7 +676,7 @@ public static class ConfigHandler
             profileItem.Remarks = $"import custom@{DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")}";
         }
 
-        await AddServerCommon(config, profileItem, true);
+        await AddServerCommon(config, profileItem, toFile);
 
         return 0;
     }
@@ -1787,8 +1788,9 @@ public static class ConfigHandler
     /// <param name="strData">String data containing server information</param>
     /// <param name="subid">Subscription ID to associate with the servers</param>
     /// <param name="isSub">Whether this is from a subscription</param>
+    /// <param name="profiles">Profiles prepared for the batch write</param>
     /// <returns>Number of successfully imported servers or -1 if failed</returns>
-    private static async Task<int> AddBatchServersCommon(Config config, string strData, string subid, bool isSub)
+    private static async Task<int> AddBatchServersCommon(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
     {
         if (strData.IsNullOrEmpty())
         {
@@ -1802,7 +1804,6 @@ public static class ConfigHandler
         }
 
         var countServers = 0;
-        List<ProfileItem> lstAdd = [];
         var arrData = strData.Split(Environment.NewLine.ToCharArray()).Where(t => !t.IsNullOrEmpty());
         if (isSub)
         {
@@ -1856,16 +1857,10 @@ public static class ConfigHandler
             if (addStatus == 0)
             {
                 countServers++;
-                lstAdd.Add(profileItem);
+                profiles.Add(profileItem);
             }
         }
 
-        if (lstAdd.Count > 0)
-        {
-            await SQLiteHelper.Instance.InsertAllAsync(lstAdd);
-        }
-
-        await SaveConfig(config);
         return countServers;
     }
 
@@ -1877,8 +1872,9 @@ public static class ConfigHandler
     /// <param name="strData">String data containing server information</param>
     /// <param name="subid">Subscription ID to associate with the servers</param>
     /// <param name="isSub">Whether this is from a subscription</param>
+    /// <param name="profiles">Profiles prepared for the batch write</param>
     /// <returns>Number of successfully imported servers or -1 if failed</returns>
-    private static async Task<int> AddBatchServers4Custom(Config config, string strData, string subid, bool isSub)
+    private static async Task<int> AddBatchServers4Custom(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
     {
         if (strData.IsNullOrEmpty())
         {
@@ -1889,10 +1885,10 @@ public static class ConfigHandler
 
         if (subItem?.CustomCoreType is null)
         {
-            return await AddBatchServersDefaultCustom(config, strData, subid, isSub, subItem);
+            return await AddBatchServersDefaultCustom(config, strData, subid, isSub, subItem, profiles);
         }
 
-        return await AddBatchServersSpecificCustom(config, strData, subid, isSub, subItem);
+        return await AddBatchServersSpecificCustom(config, strData, subid, isSub, subItem, profiles);
     }
 
     private static async Task<int> AddBatchServersDefaultCustom(
@@ -1900,7 +1896,8 @@ public static class ConfigHandler
         string strData,
         string subid,
         bool isSub,
-        SubItem? subItem)
+        SubItem? subItem,
+        List<ProfileItem> profiles)
     {
         var subRemarks = subItem?.Remarks;
         // Prioritize using complete custom parsing, followed by custom outbound parsing.
@@ -1919,7 +1916,7 @@ public static class ConfigHandler
         }
         if (lstProfiles.Count > 0)
         {
-            var count = await AddBatchCustomServers(config, lstProfiles, subid, isSub, subItem);
+            var count = await AddBatchCustomServers(config, lstProfiles, subid, isSub, subItem, profiles);
             if (count > 0)
             {
                 return count;
@@ -1943,7 +1940,12 @@ public static class ConfigHandler
         profileItem.IsSub = isSub;
         profileItem.PreSocksPort = subItem?.PreSocksPort;
 
-        return await AddCustomServer(config, profileItem, true) == 0 ? 1 : -1;
+        if (await AddCustomServer(config, profileItem, true, false) != 0)
+        {
+            return -1;
+        }
+        profiles.Add(profileItem);
+        return 1;
     }
 
     private static async Task<int> AddBatchServersSpecificCustom(
@@ -1951,7 +1953,8 @@ public static class ConfigHandler
         string strData,
         string subid,
         bool isSub,
-        SubItem subItem)
+        SubItem subItem,
+        List<ProfileItem> profiles)
     {
         var subRemarks = subItem.Remarks;
         var customCoreType = subItem.CustomCoreType!.Value;
@@ -1965,14 +1968,14 @@ public static class ConfigHandler
 
         if (lstProfiles?.Count > 0)
         {
-            var count = await AddBatchCustomServers(config, lstProfiles, subid, isSub, subItem);
+            var count = await AddBatchCustomServers(config, lstProfiles, subid, isSub, subItem, profiles);
             if (count > 0)
             {
                 return count;
             }
         }
 
-        return await SaveCustomRawFileServer(config, strData, subid, isSub, subItem, customCoreType);
+        return await SaveCustomRawFileServer(config, strData, subid, isSub, subItem, customCoreType, profiles);
     }
 
     private static async Task<int> AddBatchCustomServers(
@@ -1980,7 +1983,8 @@ public static class ConfigHandler
         List<ProfileItem> lstProfiles,
         string subid,
         bool isSub,
-        SubItem? subItem)
+        SubItem? subItem,
+        List<ProfileItem> profiles)
     {
         var count = 0;
         foreach (var it in lstProfiles)
@@ -1988,20 +1992,19 @@ public static class ConfigHandler
             it.Subid = subid;
             it.IsSub = isSub;
 
-            if (it.ConfigType == EConfigType.Custom)
+            var isCustom = it.ConfigType == EConfigType.Custom;
+            if (isCustom)
             {
                 it.PreSocksPort = subItem?.PreSocksPort;
-                if (await AddCustomServer(config, it, true) == 0)
-                {
-                    count++;
-                }
             }
-            else
+
+            var status = isCustom
+                ? await AddCustomServer(config, it, true, false)
+                : await AddCustomOutboundServer(config, it, true, false);
+            if (status == 0)
             {
-                if (await AddCustomOutboundServer(config, it, true) == 0)
-                {
-                    count++;
-                }
+                profiles.Add(it);
+                count++;
             }
         }
         return count;
@@ -2013,7 +2016,8 @@ public static class ConfigHandler
         string subid,
         bool isSub,
         SubItem subItem,
-        ECoreType customCoreType)
+        ECoreType customCoreType,
+        List<ProfileItem> profiles)
     {
         var ext = DetectFileExtension(strData);
         var fileName = Utils.GetTempPath($"{Utils.GetGuid(false)}{ext}");
@@ -2030,7 +2034,12 @@ public static class ConfigHandler
             PreSocksPort = subItem.PreSocksPort,
         };
 
-        return await AddCustomServer(config, profileItem, true) == 0 ? 1 : -1;
+        if (await AddCustomServer(config, profileItem, true, false) != 0)
+        {
+            return -1;
+        }
+        profiles.Add(profileItem);
+        return 1;
 
         static string DetectFileExtension(string data)
         {
@@ -2084,8 +2093,9 @@ public static class ConfigHandler
     /// <param name="strData">String data in SIP008 format</param>
     /// <param name="subid">Subscription ID to associate with the servers</param>
     /// <param name="isSub">Whether this is from a subscription</param>
+    /// <param name="profiles">Profiles prepared for the batch write</param>
     /// <returns>Number of successfully imported servers or -1 if failed</returns>
-    private static async Task<int> AddBatchServers4SsSIP008(Config config, string strData, string subid, bool isSub)
+    private static async Task<int> AddBatchServers4SsSIP008(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
     {
         if (strData.IsNullOrEmpty())
         {
@@ -2100,19 +2110,19 @@ public static class ConfigHandler
             {
                 ssItem.Subid = subid;
                 ssItem.IsSub = isSub;
-                if (await AddShadowsocksServer(config, ssItem) == 0)
+                if (await AddShadowsocksServer(config, ssItem, false) == 0)
                 {
+                    profiles.Add(ssItem);
                     counter++;
                 }
             }
-            await SaveConfig(config);
             return counter;
         }
 
         return -1;
     }
 
-    private static async Task<int> AddBatchServers4Wireguard(Config config, string strData, string subid, bool isSub)
+    private static async Task<int> AddBatchServers4Wireguard(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
     {
         if (strData.IsNullOrEmpty())
         {
@@ -2131,18 +2141,18 @@ public static class ConfigHandler
             {
                 item.Subid = subid;
                 item.IsSub = isSub;
-                if (await AddWireguardServer(config, item) == 0)
+                if (await AddWireguardServer(config, item, false) == 0)
                 {
+                    profiles.Add(item);
                     counter++;
                 }
             }
-            await SaveConfig(config);
             return counter;
         }
         return -1;
     }
 
-    private static async Task<int> AddBatchServers4InnerUri(Config config, string strData, string subid, bool isSub)
+    private static async Task<int> AddBatchServers4InnerUri(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
     {
         if (strData.IsNullOrEmpty())
         {
@@ -2153,7 +2163,6 @@ public static class ConfigHandler
         if (lstServer?.Count > 0)
         {
             var counter = 0;
-            List<ProfileItem> lstAdd = [];
             foreach (var profileItem in lstServer)
             {
                 profileItem.Subid = subid;
@@ -2179,14 +2188,9 @@ public static class ConfigHandler
                 if (addStatus == 0)
                 {
                     counter++;
-                    lstAdd.Add(profileItem);
+                    profiles.Add(profileItem);
                 }
             }
-            if (lstAdd.Count > 0)
-            {
-                await SQLiteHelper.Instance.InsertAllAsync(lstAdd);
-            }
-            await SaveConfig(config);
             return counter;
         }
 
@@ -2226,53 +2230,124 @@ public static class ConfigHandler
         {
             return -1;
         }
-        List<ProfileItem>? lstOriSub = null;
-        ProfileItem? activeProfile = null;
-        if (isSub && subid.IsNotEmpty())
+        var oldProfiles = isSub && subid.IsNotEmpty() ? await AppManager.Instance.ProfileItems(subid) : null;
+        var oldSubscriptionProfiles = oldProfiles?.Where(profile => profile.IsSub).ToList() ?? [];
+        List<ProfileItem> profiles = [];
+        int count;
+        try
         {
-            lstOriSub = await AppManager.Instance.ProfileItems(subid);
-            activeProfile = lstOriSub?.FirstOrDefault(t => t.IndexId == config.IndexId);
-            await RemoveServersViaSubid(config, subid, true);
+            count = await PrepareBatchServers(config, strData, subid, isSub, profiles);
+            if (profiles.Count > 0)
+            {
+                await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+                {
+                    foreach (var profile in profiles)
+                    {
+                        db.Insert(profile);
+                    }
+                    foreach (var profile in oldSubscriptionProfiles)
+                    {
+                        db.Execute("delete from ProfileItem where IndexId = ? and Subid = ? and IsSub = 1", profile.IndexId, subid);
+                    }
+                });
+            }
+        }
+        catch
+        {
+            DeleteBatchProfileFiles(profiles);
+            throw;
         }
 
+        if (count <= 0)
+        {
+            return count;
+        }
+
+        DeleteBatchProfileFiles(oldSubscriptionProfiles);
+        if (oldProfiles is { Count: > 0 })
+        {
+            var currentProfiles = await AppManager.Instance.ProfileItems(subid) ?? [];
+            var activeProfile = oldSubscriptionProfiles.FirstOrDefault(profile => profile.IndexId == config.IndexId);
+            var replacement = FindMatchedProfileItem(currentProfiles, activeProfile);
+            if (replacement != null)
+            {
+                await SetDefaultServerIndexCore(config, replacement.IndexId);
+            }
+
+            foreach (var profile in profiles)
+            {
+                var previous = FindMatchedProfileItem(oldProfiles, profile);
+                if (previous != null)
+                {
+                    await StatisticsManager.Instance.CloneServerStatItem(previous.IndexId, profile.IndexId);
+                }
+            }
+        }
+
+        await SaveConfig(config);
+        if (isSub && subid.IsNotEmpty() && config.GuiItem.DeduplicateAfterSubscriptionUpdate)
+        {
+            await DedupServerListCore(config, subid);
+        }
+
+        return count;
+    }
+
+    private static void DeleteBatchProfileFiles(IEnumerable<ProfileItem> profiles)
+    {
+        foreach (var profile in profiles.Where(profile => profile.ConfigType is EConfigType.Custom or EConfigType.Outbound))
+        {
+            try
+            {
+                File.Delete(Utils.GetConfigPath(profile.Address));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logging.SaveLog(_tag, ex);
+            }
+        }
+    }
+
+    private static async Task<int> PrepareBatchServers(Config config, string strData, string subid, bool isSub, List<ProfileItem> profiles)
+    {
         var counter = 0;
         if (Utils.IsBase64String(strData))
         {
-            counter = await AddBatchServersCommon(config, Utils.Base64Decode(strData), subid, isSub);
+            counter = await AddBatchServersCommon(config, Utils.Base64Decode(strData), subid, isSub, profiles);
         }
         if (counter < 1)
         {
-            counter = await AddBatchServersCommon(config, strData, subid, isSub);
+            counter = await AddBatchServersCommon(config, strData, subid, isSub, profiles);
         }
         if (counter < 1)
         {
-            counter = await AddBatchServersCommon(config, Utils.Base64Decode(strData), subid, isSub);
+            counter = await AddBatchServersCommon(config, Utils.Base64Decode(strData), subid, isSub, profiles);
         }
 
         if (counter < 1)
         {
-            counter = await AddBatchServers4SsSIP008(config, strData, subid, isSub);
+            counter = await AddBatchServers4SsSIP008(config, strData, subid, isSub, profiles);
         }
 
         //maybe wireguard config
         if (counter < 1)
         {
-            counter = await AddBatchServers4Wireguard(config, strData, subid, isSub);
+            counter = await AddBatchServers4Wireguard(config, strData, subid, isSub, profiles);
         }
 
         //May be standard uri mixed with internal uri
         var innerUriCount = 0;
         if (Utils.IsBase64String(strData))
         {
-            innerUriCount = await AddBatchServers4InnerUri(config, Utils.Base64Decode(strData), subid, isSub);
+            innerUriCount = await AddBatchServers4InnerUri(config, Utils.Base64Decode(strData), subid, isSub, profiles);
         }
         if (innerUriCount < 1)
         {
-            innerUriCount = await AddBatchServers4InnerUri(config, strData, subid, isSub);
+            innerUriCount = await AddBatchServers4InnerUri(config, strData, subid, isSub, profiles);
         }
         if (innerUriCount < 1)
         {
-            innerUriCount = await AddBatchServers4InnerUri(config, Utils.Base64Decode(strData), subid, isSub);
+            innerUriCount = await AddBatchServers4InnerUri(config, Utils.Base64Decode(strData), subid, isSub, profiles);
         }
         if (innerUriCount > 0)
         {
@@ -2289,37 +2364,7 @@ public static class ConfigHandler
         //maybe other sub
         if (counter < 1)
         {
-            counter = await AddBatchServers4Custom(config, strData, subid, isSub);
-        }
-
-        //Select active node
-        if (activeProfile != null)
-        {
-            var lstSub = await AppManager.Instance.ProfileItems(subid);
-            var existItem = FindMatchedProfileItem(lstSub, activeProfile);
-            if (existItem != null)
-            {
-                await SetDefaultServerIndexCore(config, existItem.IndexId);
-            }
-        }
-
-        //Keep the last traffic statistics
-        if (lstOriSub != null)
-        {
-            var lstSub = await AppManager.Instance.ProfileItems(subid);
-            foreach (var item in lstSub)
-            {
-                var existItem = FindMatchedProfileItem(lstOriSub, item);
-                if (existItem != null)
-                {
-                    await StatisticsManager.Instance.CloneServerStatItem(existItem.IndexId, item.IndexId);
-                }
-            }
-        }
-
-        if (counter > 0 && isSub && subid.IsNotEmpty() && config.GuiItem.DeduplicateAfterSubscriptionUpdate)
-        {
-            await DedupServerListCore(config, subid);
+            counter = await AddBatchServers4Custom(config, strData, subid, isSub, profiles);
         }
 
         return counter;

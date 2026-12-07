@@ -22,6 +22,33 @@ public class CoreConfigSingboxServiceTests
     }
 
     [Test]
+    [Arguments("/ws?ed=2048&key=value", "/ws?key=value", 2048, "Sec-WebSocket-Protocol")]
+    [Arguments("/ws?first=1&ed=2048&last=a%26b", "/ws?first=1&last=a%26b", 2048, "Sec-WebSocket-Protocol")]
+    [Arguments("/ws?first=1&ed=2048", "/ws?first=1", 2048, "Sec-WebSocket-Protocol")]
+    [Arguments("/ws?ed=2048", "/ws", 2048, "Sec-WebSocket-Protocol")]
+    [Arguments("/ws?ed=2048&eh=X%2DEarly&key=value", "/ws?eh=X%2DEarly&key=value", 2048, "X-Early")]
+    [Arguments("/ws?key=other?ed=2048&ed=bad", "/ws?key=other?ed=2048&ed=bad", null, null)]
+    public async Task GenerateClientConfigContent_WebSocket_ExtractsEarlyDataWithoutChangingOtherParameters(
+        string path, string expectedPath, int? earlyData, string? earlyDataHeader)
+    {
+        var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        var node = CoreConfigTestFactory.CreateVmessNode(ECoreType.sing_box);
+        node.Network = nameof(ETransport.ws);
+        node.SetTransportExtra(node.GetTransportExtra() with { Path = path });
+        var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.sing_box);
+
+        var result = new CoreConfigSingboxService(context).GenerateClientConfigContent();
+
+        await result.Success.Should().BeTrue().Because($"ret msg: {result.Msg}");
+        var singboxConfig = JsonUtils.Deserialize<SingboxConfig>(result.Data!.ToString())!;
+        var transport = singboxConfig.outbounds.Single(outbound => outbound.tag == Global.ProxyTag).transport!;
+        await transport.path.Should().BeEqualTo(expectedPath);
+        await transport.max_early_data.Should().BeEqualTo(earlyData);
+        await transport.early_data_header_name.Should().BeEqualTo(earlyDataHeader);
+    }
+
+    [Test]
     public async Task GenerateClientConfigContent_TunWithLoopbackPreSocks_ShouldKeepMixedInbound()
     {
         var config = CoreConfigTestFactory.CreateConfig(ECoreType.sing_box);

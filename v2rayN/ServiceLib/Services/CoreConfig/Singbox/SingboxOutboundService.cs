@@ -537,29 +537,24 @@ public partial class CoreConfigSingboxService
                     transport.type = nameof(ETransport.ws);
                     var wsPath = transportExtra.Path;
 
-                    // Parse eh and ed parameters from path using regex
-                    if (!wsPath.IsNullOrEmpty())
+                    var queryStart = wsPath?.IndexOf('?') ?? -1;
+                    if (wsPath != null && queryStart >= 0)
                     {
-                        var edRegex = new Regex(@"[?&]ed=(\d+)");
-                        var edMatch = edRegex.Match(wsPath);
-                        if (edMatch.Success && int.TryParse(edMatch.Groups[1].Value, out var edValue))
+                        var parameters = wsPath[(queryStart + 1)..].Split('&');
+                        var earlyData = Array.Find(parameters, IsEarlyDataParameter);
+                        if (earlyData != null && int.TryParse(earlyData.AsSpan(3), out var edValue))
                         {
                             transport.max_early_data = edValue;
                             transport.early_data_header_name = "Sec-WebSocket-Protocol";
 
-                            wsPath = edRegex.Replace(wsPath, "");
-                            wsPath = wsPath.Replace("?&", "?");
-                            if (wsPath.EndsWith('?'))
-                            {
-                                wsPath = wsPath.TrimEnd('?');
-                            }
+                            var remaining = string.Join('&', parameters.Where(parameter => !IsEarlyDataParameter(parameter)));
+                            wsPath = remaining.Length > 0 ? $"{wsPath[..queryStart]}?{remaining}" : wsPath[..queryStart];
                         }
 
-                        var ehRegex = new Regex(@"[?&]eh=([^&]+)");
-                        var ehMatch = ehRegex.Match(wsPath);
-                        if (ehMatch.Success)
+                        var earlyDataHeader = Array.Find(parameters, parameter => parameter.Length > 3 && parameter.StartsWith("eh=", StringComparison.Ordinal));
+                        if (earlyDataHeader != null)
                         {
-                            transport.early_data_header_name = Uri.UnescapeDataString(ehMatch.Groups[1].Value);
+                            transport.early_data_header_name = Uri.UnescapeDataString(earlyDataHeader[3..]);
                         }
                     }
 
@@ -610,6 +605,8 @@ public partial class CoreConfigSingboxService
         {
             Logging.SaveLog(_tag, ex);
         }
+
+        static bool IsEarlyDataParameter(string parameter) => Regex.IsMatch(parameter, @"\Aed=[0-9]+\z");
     }
 
     private List<Outbound4Sbox> BuildSelectorOutbounds(List<string> proxyTags, string baseTagName = Global.ProxyTag)

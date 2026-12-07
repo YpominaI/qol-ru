@@ -1,6 +1,6 @@
 # v2rayN QoL RU
 
-Форк [v2rayN Desktop 7.25.6](https://github.com/2dust/v2rayN/releases/tag/7.25.6) с маршрутами для российских сайтов и настройкой zapret для TUN. В таблице можно сравнивать ноды по истории проверок. Бета для **Windows x64** по умолчанию запускается на русском.
+Форк [v2rayN Desktop 7.25.6](https://github.com/2dust/v2rayN/releases/tag/7.25.6) с маршрутами для российских сайтов и настройкой zapret для TUN. В таблице можно сравнивать ноды по истории проверок. Сборка для **Windows x64** по умолчанию запускается на русском.
 
 ## Как установить
 
@@ -52,6 +52,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -OfficialPac
 
 | Версия | Архив для Windows x64 |
 |---|---|
+| [7.25.6 QoL RU, стабильная](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol.1) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol.1/v2rayN-QoL-RU-7.25.6-windows-x64.zip) |
 | [Бета 6](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.6) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.6/v2rayN-QoL-RU-7.25.6-beta.6-windows-x64.zip) |
 | [Бета 5](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.5) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.5/v2rayN-QoL-RU-7.25.6-beta.5-windows-x64.zip) |
 | [Бета 4](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.4) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.4/v2rayN-QoL-RU-7.25.6-beta.4-windows-x64.zip) |
