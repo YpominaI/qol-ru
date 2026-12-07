@@ -1,10 +1,14 @@
+using System.IO.Compression;
+
 namespace ServiceLib.Services;
 
 public static class RussianRulesCache
 {
     public const string DefaultMirror = "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-{0}/{1}.srs";
     private const int MaxFileSize = 32 * 1024 * 1024;
+    private const int MaxInflatedSize = 256 * 1024 * 1024;
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
+    private static readonly ConcurrentDictionary<string, (long Length, DateTime WriteTimeUtc, bool Valid)> Validations = new();
 
     public static bool IsRussianPreset(RoutingItem? routing) =>
         routing?.Id is RussianRoutingPresets.ZapretExceptRuId or RussianRoutingPresets.ZapretBlockedId
@@ -52,9 +56,21 @@ public static class RussianRulesCache
     {
         try
         {
-            using var stream = File.OpenRead(path);
-            Span<byte> header = stackalloc byte[4];
-            return stream.Length > 10 && stream.Read(header) == header.Length && HasSrsHeader(header);
+            var file = new FileInfo(path);
+            if (!file.Exists)
+            {
+                Validations.TryRemove(path, out _);
+                return false;
+            }
+            if (Validations.TryGetValue(path, out var previous)
+                && previous.Length == file.Length && previous.WriteTimeUtc == file.LastWriteTimeUtc)
+            {
+                return previous.Valid;
+            }
+
+            var valid = HasCompleteSrsPayload(path);
+            Validations[path] = (file.Length, file.LastWriteTimeUtc, valid);
+            return valid;
         }
         catch (IOException)
         {
@@ -216,13 +232,12 @@ public static class RussianRulesCache
                 }
 
                 var bytes = await client.GetByteArrayAsync(uri, ct);
-                if (bytes.Length <= 10 || !HasSrsHeader(bytes))
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                await File.WriteAllBytesAsync(temporary, bytes, ct);
+                if (!HasCompleteSrsPayload(temporary))
                 {
                     continue;
                 }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                await File.WriteAllBytesAsync(temporary, bytes, ct);
                 File.Move(temporary, target, overwrite: true);
                 return;
             }
@@ -240,5 +255,52 @@ public static class RussianRulesCache
         }
     }
 
-    private static bool HasSrsHeader(ReadOnlySpan<byte> bytes) => bytes[..3].SequenceEqual("SRS"u8);
+    private static bool HasCompleteSrsPayload(string path)
+    {
+        try
+        {
+            using var file = new SrsInput(path);
+            if (file.Length <= 10)
+            {
+                return false;
+            }
+
+            Span<byte> header = stackalloc byte[4];
+            file.ReadExactly(header);
+            if (!header[..3].SequenceEqual("SRS"u8))
+            {
+                return false;
+            }
+
+            using var payload = new ZLibStream(file, CompressionMode.Decompress);
+            Span<byte> buffer = stackalloc byte[4096];
+            var size = 0;
+            int count;
+            while ((count = payload.Read(buffer)) != 0)
+            {
+                size += count;
+                if (size > MaxInflatedSize)
+                {
+                    return false;
+                }
+            }
+            return size > 0;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+        {
+            return false;
+        }
+    }
+
+    // ZLibStream permits truncated input by default. Require it to finish before input runs out.
+    private sealed class SrsInput(string path) : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)
+    {
+        public override int Read(byte[] buffer, int offset, int count) =>
+            RequireData(base.Read(buffer, offset, count), count);
+
+        public override int Read(Span<byte> buffer) => RequireData(base.Read(buffer), buffer.Length);
+
+        private static int RequireData(int read, int requested) =>
+            read == 0 && requested > 0 ? throw new EndOfStreamException() : read;
+    }
 }

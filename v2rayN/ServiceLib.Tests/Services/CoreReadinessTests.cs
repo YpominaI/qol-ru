@@ -22,4 +22,30 @@ public class CoreReadinessTests
 
         await (await probe).Should().BeEqualTo(expected);
     }
+
+    [Test]
+    public async Task WaitForProxyPort_ShouldAllowSlowStartup()
+    {
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var probe = CoreManager.WaitForProxyPort(((IPEndPoint)listener.LocalEndPoint!).Port);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(5250), cancellation.Token);
+        listener.Listen();
+        using var client = await listener.AcceptAsync(cancellation.Token);
+        using var stream = new NetworkStream(client);
+        await stream.ReadExactlyAsync(new byte[3], cancellation.Token);
+        await stream.WriteAsync(new byte[] { 0x05, 0x00 }, cancellation.Token);
+
+        await (await probe).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task WaitForProxyPort_ShouldStopWhenCoreExits()
+    {
+        var ready = await CoreManager.WaitForProxyPort(10808, coreRunning: () => false);
+
+        await ready.Should().BeFalse();
+    }
 }

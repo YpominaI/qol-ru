@@ -454,8 +454,13 @@ public partial class StatusBarViewModel : MyReactiveObject
                 _config.TunModeItem.EnableTun = false;
                 if (!await AppManager.Instance.RebootAsAdmin(enableTun: true))
                 {
-                    EnableTun = false;
-                    NoticeManager.Instance.Enqueue("TUN не включён: не удалось получить права администратора.");
+                    // A canceled elevation can complete synchronously inside the two-way binding.
+                    await Task.Yield();
+                    RxSchedulers.MainThreadScheduler.Schedule(() =>
+                    {
+                        EnableTun = false;
+                        NoticeManager.Instance.Enqueue("TUN не включён: не удалось получить права администратора.");
+                    });
                 }
                 return;
             }

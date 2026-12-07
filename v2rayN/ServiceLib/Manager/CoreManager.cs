@@ -103,7 +103,7 @@ public class CoreManager
 
         await CoreStart(mainContext);
         if (preContext is { IsTunEnabled: true }
-            && (_processService is not { HasExited: false } || !await WaitForProxyPort(preContext.Node.Port)))
+            && !await WaitForProxyPort(preContext.Node.Port, coreRunning: () => HasRunningCore))
         {
             const string message = "TUN не включён: локальный прокси SOCKS5 не ответил.";
             await UpdateFunc(false, message);
@@ -307,9 +307,11 @@ public class CoreManager
         await _updateFunc?.Invoke(notify, msg);
     }
 
-    internal static async Task<bool> WaitForProxyPort(int port, TimeSpan? timeout = null)
+    internal static async Task<bool> WaitForProxyPort(
+        int port, TimeSpan? timeout = null, Func<bool>? coreRunning = null)
     {
-        using var rootCts = new CancellationTokenSource(timeout ?? Global.LocalFetch);
+        // Loading large Geo databases from disk can take longer than a local HTTP probe.
+        using var rootCts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(35));
         var rootToken = rootCts.Token;
 
         // SOCKS5 client greeting: VER=5, NMETHODS=1, METHOD=0x00 (no auth)
@@ -318,8 +320,20 @@ public class CoreManager
 
         while (!rootToken.IsCancellationRequested)
         {
+            try
+            {
+                if (coreRunning?.Invoke() == false)
+                {
+                    return false;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The core can be disposed during shutdown.
+                return false;
+            }
             using var tcp = new TcpClient();
-            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(rootToken, attemptCts.Token);
             var linkedToken = linkedCts.Token;
             try
@@ -343,7 +357,7 @@ public class CoreManager
             }
             if (!rootToken.IsCancellationRequested)
             {
-                await Task.Delay(50);
+                await Task.Delay(100);
             }
         }
         Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
