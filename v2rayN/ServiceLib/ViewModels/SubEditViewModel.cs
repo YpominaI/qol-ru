@@ -46,6 +46,7 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
         });
 
         SelectedSource = subItem.Id.IsNullOrEmpty() ? subItem : JsonUtils.DeepCopy(subItem);
+        SelectedSource.ProviderScopedHwid ??= !SelectedSource.UseDeviceHwid;
         CustomCoreType = SelectedSource.CustomCoreType?.ToString() ?? string.Empty;
         PrevProfile = SelectedSource.PrevProfile;
         NextProfile = SelectedSource.NextProfile;
@@ -62,7 +63,8 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
 
         var url = SelectedSource.Url.TrimEx();
         var useDeviceHwid = SelectedSource.UseDeviceHwid;
-        if (SubscriptionHwid.IsHappLink(url))
+        var isHappLink = SubscriptionHwid.IsHappLink(url);
+        if (isHappLink)
         {
             if (!SubscriptionHwid.TryUnwrapHappLink(url, out var endpoint))
             {
@@ -70,7 +72,6 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
                 return;
             }
             url = endpoint!.AbsoluteUri;
-            useDeviceHwid = true;
         }
         if (useDeviceHwid && !OperatingSystem.IsWindows())
         {
@@ -121,7 +122,7 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
 
         if (await ConfigHandler.AddSubItem(_config, SelectedSource) == 0)
         {
-            NoticeManager.Instance.Enqueue(ResUI.OperationSuccess);
+            NoticeManager.Instance.Enqueue(isHappLink && !useDeviceHwid ? ResUI.SubHwidImported : ResUI.OperationSuccess);
             RequestClose?.Invoke(this, EventArgs.Empty);
         }
         else

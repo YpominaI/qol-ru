@@ -7,7 +7,7 @@ namespace ServiceLib.Helper;
 internal static class SubscriptionHwid
 {
     private const string HappAddPrefix = "happ://add/";
-    private static readonly Lazy<string?> _deviceId = new(ReadDeviceId);
+    private static readonly Lazy<Guid?> _machineId = new(ReadMachineId);
 
     internal static bool IsHappLink(string? url) =>
         url?.TrimStart().StartsWith("happ://", StringComparison.OrdinalIgnoreCase) == true;
@@ -44,15 +44,16 @@ internal static class SubscriptionHwid
             && uri.Host.IsNotEmpty();
     }
 
-    internal static void AddDeviceHeaders(Dictionary<string, string> headers)
+    internal static void AddDeviceHeaders(Dictionary<string, string> headers, Uri endpoint, bool providerScoped)
     {
-        var deviceId = _deviceId.Value;
-        if (deviceId is null)
+        if (_machineId.Value is not { } machineId)
         {
             throw new SubscriptionHwidException(ResUI.SubHwidDeviceUnavailable);
         }
 
-        headers["x-hwid"] = deviceId;
+        headers["x-hwid"] = providerScoped
+            ? DeriveProviderDeviceId(machineId, endpoint)
+            : DeriveDeviceId(machineId);
         headers["x-device-os"] = "Windows";
         headers["x-ver-os"] = Environment.OSVersion.Version.ToString();
         headers["x-device-locale"] = CultureInfo.CurrentCulture.Name;
@@ -61,7 +62,14 @@ internal static class SubscriptionHwid
     internal static string DeriveDeviceId(Guid machineId) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"v2rayN QoL RU HWID v1:{machineId:D}")));
 
-    private static string? ReadDeviceId()
+    internal static string DeriveProviderDeviceId(Guid machineId, Uri endpoint)
+    {
+        var host = endpoint.IdnHost.TrimEnd('.').ToLowerInvariant();
+        return Convert.ToHexString(HMACSHA256.HashData(machineId.ToByteArray(),
+            Encoding.UTF8.GetBytes($"v2rayN QoL RU provider HWID v1:{host}")));
+    }
+
+    private static Guid? ReadMachineId()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -74,7 +82,7 @@ internal static class SubscriptionHwid
                 Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default);
             using var key = registry.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
             return Guid.TryParse(key?.GetValue("MachineGuid") as string, out var guid) && guid != Guid.Empty
-                ? DeriveDeviceId(guid) : null;
+                ? guid : null;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {

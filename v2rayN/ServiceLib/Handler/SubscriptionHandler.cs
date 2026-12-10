@@ -94,11 +94,11 @@ public static class SubscriptionHandler
         var useDeviceHwid = primary && item.UseDeviceHwid;
         if (useDeviceHwid)
         {
-            if (!SubscriptionHwid.TryGetEndpoint(item.Url.TrimEx(), out _) || item.ConvertTarget.IsNotEmpty())
+            if (!SubscriptionHwid.TryGetEndpoint(item.Url.TrimEx(), out var endpoint) || item.ConvertTarget.IsNotEmpty())
             {
                 throw new SubscriptionHwidException(ResUI.SubHwidDirectHttps);
             }
-            SubscriptionHwid.AddDeviceHeaders(requestHeaders);
+            SubscriptionHwid.AddDeviceHeaders(requestHeaders, endpoint!, item.ProviderScopedHwid == true);
         }
 
         var downloadHandle = new DownloadService

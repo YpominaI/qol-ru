@@ -20,6 +20,7 @@ public class SubItem
     public string? RequestHeaders { get; set; }
 
     public bool UseDeviceHwid { get; set; }
+    public bool? ProviderScopedHwid { get; set; }
 
     public int Sort { get; set; }
 

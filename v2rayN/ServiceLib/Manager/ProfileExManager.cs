@@ -18,7 +18,15 @@ public class ProfileExManager
 
     public async Task Init()
     {
-        await InitData();
+        await _saveGate.WaitAsync();
+        try
+        {
+            await InitData();
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
     }
 
     public Task<ProfileExItem[]> GetProfileExs()
@@ -36,7 +44,14 @@ public class ProfileExManager
         var profiles = await SQLiteHelper.Instance.TableAsync<ProfileExItem>().ToListAsync();
         lock (_profileLock)
         {
-            _profilesById = profiles.ToDictionary(item => item.IndexId, StringComparer.Ordinal);
+            var loaded = profiles.ToDictionary(item => item.IndexId, StringComparer.Ordinal);
+            // Measurements may complete while the database is being read.
+            _dirtyIds.RemoveWhere(id => !_profilesById.ContainsKey(id));
+            foreach (var id in _dirtyIds)
+            {
+                loaded[id] = _profilesById[id];
+            }
+            _profilesById = loaded;
             _maxSort = null;
         }
     }
@@ -94,7 +109,15 @@ public class ProfileExManager
         {
             lock (_profileLock)
             {
-                pending = _dirtyIds.Select(id => CopyProfileEx(_profilesById[id])).ToArray();
+                var snapshots = new List<ProfileExItem>(_dirtyIds.Count);
+                foreach (var id in _dirtyIds)
+                {
+                    if (_profilesById.TryGetValue(id, out var item))
+                    {
+                        snapshots.Add(CopyProfileEx(item));
+                    }
+                }
+                pending = snapshots.ToArray();
                 _dirtyIds.Clear();
             }
             if (pending.Length > 0)

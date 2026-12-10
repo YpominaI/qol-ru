@@ -133,6 +133,7 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
             this.Bind(ViewModel, vm => vm.SpeedTestUrl, v => v.cmbSpeedTestUrl.Text).DisposeWith(disposables);
             this.Bind(ViewModel, vm => vm.SpeedPingTestUrl, v => v.cmbSpeedPingTestUrl.Text).DisposeWith(disposables);
             this.Bind(ViewModel, vm => vm.EnableFallbackPingUrls, v => v.chkEnableFallbackPingUrls.IsChecked).DisposeWith(disposables);
+            this.Bind(ViewModel, vm => vm.UseUpstreamRealPing, v => v.chkUseUpstreamRealPing.IsChecked).DisposeWith(disposables);
             this.Bind(ViewModel, vm => vm.FallbackPingUrls, v => v.txtFallbackPingUrls.Text).DisposeWith(disposables);
             this.Bind(ViewModel, vm => vm.UdpTestTarget, v => v.cmbUdpTestTarget.Text).DisposeWith(disposables);
             this.Bind(ViewModel, vm => vm.MixedConcurrencyCount, v => v.cmbMixedConcurrencyCount.SelectedValue).DisposeWith(disposables);

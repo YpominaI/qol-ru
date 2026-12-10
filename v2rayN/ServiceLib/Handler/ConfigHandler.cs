@@ -2384,17 +2384,12 @@ public static class ConfigHandler
     public static async Task<int> AddSubItem(Config config, string url)
     {
         url = url.Trim();
-        var useDeviceHwid = SubscriptionHwid.IsHappLink(url);
-        if (useDeviceHwid)
+        var isHappLink = SubscriptionHwid.IsHappLink(url);
+        if (isHappLink)
         {
             if (!SubscriptionHwid.TryUnwrapHappLink(url, out var endpoint))
             {
                 NoticeManager.Instance.SendMessageAndEnqueue(ResUI.SubHappLinkUnsupported);
-                return -1;
-            }
-            if (!OperatingSystem.IsWindows())
-            {
-                NoticeManager.Instance.Enqueue(ResUI.SubHwidDeviceUnavailable);
                 return -1;
             }
             url = endpoint!.AbsoluteUri;
@@ -2404,7 +2399,7 @@ public static class ConfigHandler
         var existing = await SQLiteHelper.Instance.TableAsync<SubItem>().FirstOrDefaultAsync(e => e.Url == url);
         if (existing is not null)
         {
-            if (useDeviceHwid && !existing.UseDeviceHwid)
+            if (isHappLink && !existing.UseDeviceHwid)
             {
                 NoticeManager.Instance.Enqueue(ResUI.SubHwidAlreadyImported);
             }
@@ -2414,7 +2409,7 @@ public static class ConfigHandler
         {
             Id = string.Empty,
             Url = url,
-            UseDeviceHwid = useDeviceHwid
+            ProviderScopedHwid = true,
         };
 
         var uri = Utils.TryUri(url);
@@ -2431,10 +2426,10 @@ public static class ConfigHandler
         }
 
         var queryVars = Utils.ParseQueryString(uri.Query);
-        subItem.Remarks = queryVars["remarks"] ?? (useDeviceHwid ? uri.IdnHost : "import_sub");
+        subItem.Remarks = queryVars["remarks"] ?? (isHappLink ? uri.IdnHost : "import_sub");
 
         var result = await AddSubItem(config, subItem);
-        if (result == 0 && useDeviceHwid)
+        if (result == 0 && isHappLink)
         {
             NoticeManager.Instance.Enqueue(ResUI.SubHwidImported);
         }
@@ -2464,6 +2459,7 @@ public static class ConfigHandler
             item.UserAgent = subItem.UserAgent;
             item.RequestHeaders = subItem.RequestHeaders;
             item.UseDeviceHwid = subItem.UseDeviceHwid;
+            item.ProviderScopedHwid = subItem.ProviderScopedHwid;
             item.Sort = subItem.Sort;
             item.Filter = subItem.Filter;
             item.UpdateTime = subItem.UpdateTime;

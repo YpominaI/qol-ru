@@ -14,6 +14,8 @@ public partial class CheckUpdateViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> CheckOnlyCmd { get; }
 
     [Reactive] public partial bool EnableUpdateViaProxy { get; set; }
+    [Reactive] public partial bool NotifyQolReleases { get; set; }
+    public ReactiveCommand<RxVoid, RxVoid> OpenQolReleasesCmd { get; }
 
     public CheckUpdateViewModel()
     {
@@ -34,9 +36,18 @@ public partial class CheckUpdateViewModel : MyReactiveObject
         });
 
         EnableUpdateViaProxy = _config.CheckUpdateItem.UpdateViaProxy;
+        NotifyQolReleases = _config.CheckUpdateItem.NotifyQolReleases;
+        OpenQolReleasesCmd = ReactiveCommand.Create(() => ProcUtils.ProcessStart(QolReleaseNotification.ReleasesUrl));
 
         this.WhenAnyValue(x => x.EnableUpdateViaProxy)
             .Subscribe(c => _ = OnUpdateViaProxyChanged());
+        this.WhenAnyValue(x => x.NotifyQolReleases)
+            .Skip(1)
+            .SubscribeAsync(async enabled =>
+            {
+                _config.CheckUpdateItem.NotifyQolReleases = enabled;
+                await ConfigHandler.SaveConfig(_config);
+            });
 
         AppEvents.HasUpdateNotified
          .AsObservable()

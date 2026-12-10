@@ -549,7 +549,7 @@
                     <Grid
                         Margin="{StaticResource Margin4}"
                         ColumnDefinitions="Auto,Auto,*"
-                        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                          RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 
                         <TextBlock
                             x:Name="tbAutoRun"
@@ -1391,7 +1391,8 @@
                                    Focusable="True" PointerPressed="GeoSettingsLink_PointerPressed" KeyDown="GeoSettingsLink_KeyDown" />
                         <TextBlock Grid.Row="16" Grid.Column="2" Text="0 отключает автообновление и предупреждение о возрасте правил." />
                         <TextBlock Grid.Row="17" Text="Источник RUv1 для sing-box" />
-                        <TextBox x:Name="txtRussianRulesSource" Grid.Row="17" Grid.Column="1" Grid.ColumnSpan="2" IsEnabled="{Binding EnableRussianRulesCache}" />
+                         <TextBox x:Name="txtRussianRulesSource" Grid.Row="17" Grid.Column="1" Grid.ColumnSpan="2"
+                                  IsEnabled="{Binding EnableRussianRulesCache}" PlaceholderText="По умолчанию: проверенный выпуск Runetfreedom" />
                         <TextBlock Grid.Row="18" Text="Зеркала RUv1 для sing-box" />
                         <TextBox x:Name="txtRussianRulesMirrors" Grid.Row="18" Grid.Column="1" Grid.ColumnSpan="2"
                                  IsEnabled="{Binding EnableRussianRulesCache}" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" />
@@ -1400,27 +1401,34 @@
 
                         <TextBlock Grid.Row="20" Grid.ColumnSpan="3" Classes="section" Text="Проверка задержки" />
                         <TextBlock Grid.Row="21" Text="Пробовать запасные HTTP-адреса" />
-                        <ToggleSwitch x:Name="chkEnableFallbackPingUrls" Grid.Row="21" Grid.Column="1" AutomationProperties.Name="Пробовать запасные HTTP-адреса" />
+                         <ToggleSwitch x:Name="chkEnableFallbackPingUrls" Grid.Row="21" Grid.Column="1" IsEnabled="{Binding !UseUpstreamRealPing}"
+                                       AutomationProperties.Name="Пробовать запасные HTTP-адреса" />
                         <TextBlock Grid.Row="21" Grid.Column="2" Text="Запасные адреса могут увеличить время проверки." />
                         <TextBlock Grid.Row="22" Text="Запасные адреса проверки" />
-                        <TextBox x:Name="txtFallbackPingUrls" Grid.Row="22" Grid.Column="1" Grid.ColumnSpan="2"
-                                 IsEnabled="{Binding EnableFallbackPingUrls}" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap"
-                                 PlaceholderText="Один адрес HTTP или HTTPS на строку" />
+                         <Border Grid.Row="22" Grid.Column="1" Grid.ColumnSpan="2" IsEnabled="{Binding !UseUpstreamRealPing}">
+                             <TextBox x:Name="txtFallbackPingUrls" IsEnabled="{Binding EnableFallbackPingUrls}"
+                                      AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap"
+                                      PlaceholderText="Один адрес HTTP или HTTPS на строку" />
+                         </Border>
 
-                        <TextBlock Grid.Row="23" Grid.ColumnSpan="3" Classes="section" IsVisible="{Binding BlIsWindows}" Text="Системный прокси Windows" />
-                        <TextBlock Grid.Row="24" IsVisible="{Binding BlIsWindows}" Text="Управлять прокси при выходе" />
-                        <ToggleSwitch x:Name="chkEnableProxyExitCleanup" Grid.Row="24" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Управлять прокси при выходе" />
-                        <TextBlock Grid.Row="24" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="Оставленный прокси может мешать доступу к сети после остановки ядра." />
-                        <TextBlock Grid.Row="25" IsVisible="{Binding BlIsWindows}" Text="Действие при выходе" />
-                        <ComboBox x:Name="cmbProxyExitAction" Grid.Row="25" Grid.Column="1" Grid.ColumnSpan="2"
+                         <TextBlock Grid.Row="23" Text="Реал-пинг как в v2rayN 7.25.6" />
+                         <ToggleSwitch x:Name="chkUseUpstreamRealPing" Grid.Row="23" Grid.Column="1" AutomationProperties.Name="Реал-пинг как в v2rayN 7.25.6" />
+                         <TextBlock Grid.Row="23" Grid.Column="2" Text="Два запроса к одному адресу. Статус HTTP не проверяется." />
+
+                         <TextBlock Grid.Row="24" Grid.ColumnSpan="3" Classes="section" IsVisible="{Binding BlIsWindows}" Text="Системный прокси Windows" />
+                         <TextBlock Grid.Row="25" IsVisible="{Binding BlIsWindows}" Text="Управлять прокси при выходе" />
+                         <ToggleSwitch x:Name="chkEnableProxyExitCleanup" Grid.Row="25" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Управлять прокси при выходе" />
+                         <TextBlock Grid.Row="25" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="Оставленный прокси может мешать доступу к сети после остановки ядра." />
+                         <TextBlock Grid.Row="26" IsVisible="{Binding BlIsWindows}" Text="Действие при выходе" />
+                         <ComboBox x:Name="cmbProxyExitAction" Grid.Row="26" Grid.Column="1" Grid.ColumnSpan="2"
                                   Margin="{StaticResource Margin4}" IsVisible="{Binding BlIsWindows}" IsEnabled="{Binding EnableProxyExitCleanup}">
                             <ComboBoxItem Content="Сбросить прокси v2rayN" />
                             <ComboBoxItem Content="Оставить прокси включённым" />
                         </ComboBox>
-                        <TextBlock Grid.Row="26" IsVisible="{Binding BlIsWindows}" Text="Сбрасывать прокси после сбоя" />
-                        <ToggleSwitch x:Name="chkRecoverProxyOnStartup" Grid.Row="26" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Сбрасывать прокси после сбоя" />
-                        <TextBlock Grid.Row="26" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="При запуске проверяет адрес v2rayN и сбрасывает его только при свободном порте и остановленном ядре." />
-                        <StackPanel x:Name="zapretSettings" Grid.Row="27" Grid.ColumnSpan="3" IsVisible="{Binding BlIsWindows}">
+                         <TextBlock Grid.Row="27" IsVisible="{Binding BlIsWindows}" Text="Сбрасывать прокси после сбоя" />
+                         <ToggleSwitch x:Name="chkRecoverProxyOnStartup" Grid.Row="27" Grid.Column="1" IsVisible="{Binding BlIsWindows}" AutomationProperties.Name="Сбрасывать прокси после сбоя" />
+                         <TextBlock Grid.Row="27" Grid.Column="2" IsVisible="{Binding BlIsWindows}" Text="При запуске проверяет адрес v2rayN и сбрасывает его только при свободном порте и остановленном ядре." />
+                         <StackPanel x:Name="zapretSettings" Grid.Row="28" Grid.ColumnSpan="3" IsVisible="{Binding BlIsWindows}">
                             <TextBlock Classes="section" Text="TUN и zapret" />
                             <TextBlock Text="Чтобы zapret не перехватывал трафик виртуального TUN, привяжите его к Ethernet или Wi-Fi." />
                             <TextBlock Text="1. Выберите адаптер, через который ПК выходит в интернет." />

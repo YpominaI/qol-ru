@@ -1926,8 +1926,26 @@
   <data name="SubHwidRedirect" xml:space="preserve">
     <value>HWID не отправлен по адресу перенаправления. Укажите прямой HTTPS-адрес подписки от провайдера.</value>
   </data>
+  <data name="NodeCheckHistorySaveFailed" xml:space="preserve">
+    <value>Не удалось сохранить историю проверок нод.</value>
+  </data>
+  <data name="QolReleaseNotifyToggle" xml:space="preserve">
+    <value>Сообщать о новых релизах и бетах QoL RU</value>
+  </data>
+  <data name="QolReleasePage" xml:space="preserve">
+    <value>Релизы QoL RU</value>
+  </data>
+  <data name="QolReleaseAvailable" xml:space="preserve">
+    <value>Вышел QoL RU {0}. Ссылка на релизы есть в окне обновлений.</value>
+  </data>
   <data name="SubHwidImported" xml:space="preserve">
-    <value>Ссылка Happ добавлена. При обновлении этой подписки будет отправляться HWID устройства.</value>
+    <value>Ссылка Happ добавлена. Чтобы отправлять HWID, включите его в настройках подписки.</value>
+  </data>
+  <data name="SubHwidProviderToggle" xml:space="preserve">
+    <value>Отдельный HWID для каждого хоста подписки</value>
+  </data>
+  <data name="SubHwidProviderTip" xml:space="preserve">
+    <value>При смене режима провайдер может посчитать клиент новым устройством.</value>
   </data>
   <data name="SubHwidAlreadyImported" xml:space="preserve">
     <value>Подписка уже добавлена. Чтобы отправлять HWID, включите его в её настройках.</value>

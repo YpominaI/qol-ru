@@ -106,12 +106,52 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
     public async Task UpdateGeoFileAll(bool blProxy = true, CancellationToken cancellationToken = default, bool refreshRussianCache = false)
     {
         var requests = new List<FileDownloadRequest>();
-        requests.AddRange(GetGeoFilesRequest());
+        var pinnedDat = _config.ConstItem.GeoSourceUrl == RussianRulesRelease.LegacyDatSource;
+        var pinnedSrs = _config.ConstItem.SrsSourceUrl == RussianRulesRelease.LegacySrsSource;
+        var datRequests = GetGeoFilesRequest();
+        var srsRequests = await GetSrsFileAllRequest();
+        if (!pinnedDat)
+        {
+            requests.AddRange(datRequests);
+        }
         requests.AddRange(GetOtherFilesRequest());
-        requests.AddRange(await GetSrsFileAllRequest());
+        if (!pinnedSrs)
+        {
+            requests.AddRange(srsRequests);
+        }
         // NOTE: srs files are more small, so we reverse the order to ensure a good download experience for the user.
         requests.Reverse();
-        await DownloadGeoFiles(requests, blProxy, cancellationToken);
+        if (requests.Count > 0)
+        {
+            await DownloadGeoFiles(requests, blProxy, cancellationToken);
+        }
+        if (pinnedDat || pinnedSrs)
+        {
+            using var client = RussianRulesCache.CreateDownloadClient(blProxy, 128 * 1024 * 1024);
+            try
+            {
+                if (pinnedDat)
+                {
+                    foreach (var request in datRequests)
+                    {
+                        await RussianGeoData.InstallPinnedAsync(client, request.FileName, request.FilePath, [], cancellationToken);
+                    }
+                }
+                if (pinnedSrs)
+                {
+                    await RussianRulesCache.InstallPinnedAsync(client,
+                        srsRequests.Select(request => Path.GetFileNameWithoutExtension(request.FileName)),
+                        Utils.GetBinPath("srss"), cancellationToken);
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is
+                (HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException))
+            {
+                Logging.SaveLog(_tag, ex);
+                await UpdateFunc(false, ex.Message);
+                return;
+            }
+        }
         if (blProxy && refreshRussianCache)
         {
             await RussianRulesCache.RefreshPresetsAsync(_config, TimeSpan.Zero, cancellationToken);

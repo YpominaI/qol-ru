@@ -1,14 +1,11 @@
 function Add-BundledRussianRules([string]$Bin, [string]$Work, [string]$PackageDir) {
-    $release = '202612061225'
-    $releasedAt = [datetime]::new(2026, 12, 6, 12, 25, 0, [DateTimeKind]::Utc)
+    $manifestPath = Join-Path $PSScriptRoot '../v2rayN/ServiceLib/Sample/ruv1-release.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $release = $manifest.tag
+    $releasedAt = ([datetimeoffset]$manifest.releasedAt).UtcDateTime
     $source = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/download/$release"
-    $files = @{
-        'geoip.dat' = 'CD133983C7D65F08987B16B7E838B04E385DCEBCEC3F8D9AF87AA5192B989742'
-        'geosite.dat' = '15AE00AB0B15D3D835A71FF9A55D26A39DA50E66AFFA35AF81692CEB292B6B78'
-        'sing-box.zip' = 'D84A77234F8D2300B51809ACD782D75E42C9D4F5DDC9A783857BEF6CFF38E764'
-    }
-
-    foreach ($name in $files.Keys) {
+    foreach ($file in $manifest.sha256.PSObject.Properties) {
+        $name = $file.Name
         $path = if ($PackageDir) {
             Join-Path $PackageDir $name
         } else {
@@ -16,7 +13,7 @@ function Add-BundledRussianRules([string]$Bin, [string]$Work, [string]$PackageDi
             Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$source/$name" -OutFile $download
             $download
         }
-        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $files[$name]) {
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $file.Value) {
             throw "Unexpected SHA-256 for Runetfreedom $release/$name."
         }
         if ($name -eq 'sing-box.zip') {

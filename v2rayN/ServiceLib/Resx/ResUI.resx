@@ -1926,8 +1926,26 @@ The "Get Certificate" action may fail if a self-signed certificate is used or if
   <data name="SubHwidRedirect" xml:space="preserve">
     <value>The HWID was not sent to the redirect destination. Enter the direct HTTPS subscription URL from your provider.</value>
   </data>
+  <data name="NodeCheckHistorySaveFailed" xml:space="preserve">
+    <value>Could not save the node check history.</value>
+  </data>
+  <data name="QolReleaseNotifyToggle" xml:space="preserve">
+    <value>Notify me about new QoL RU releases and betas</value>
+  </data>
+  <data name="QolReleasePage" xml:space="preserve">
+    <value>QoL RU releases</value>
+  </data>
+  <data name="QolReleaseAvailable" xml:space="preserve">
+    <value>QoL RU {0} is available. Open the releases page from the update window.</value>
+  </data>
   <data name="SubHwidImported" xml:space="preserve">
-    <value>Happ link imported. This subscription will send the device HWID when updated.</value>
+    <value>Happ link imported. To send a device ID, enable it in the subscription settings.</value>
+  </data>
+  <data name="SubHwidProviderToggle" xml:space="preserve">
+    <value>Use a different HWID for each subscription host</value>
+  </data>
+  <data name="SubHwidProviderTip" xml:space="preserve">
+    <value>Changing this setting may count as a new device with your provider.</value>
   </data>
   <data name="SubHwidAlreadyImported" xml:space="preserve">
     <value>This subscription already exists. Turn on HWID in its settings to send the device ID.</value>

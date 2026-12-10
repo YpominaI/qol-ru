@@ -64,6 +64,7 @@ public class HttpRequestHeadersHelperTests
 
         var item = database.Find<SubItem>("existing");
         await item.UseDeviceHwid.Should().BeFalse();
+        await item.ProviderScopedHwid.Should().BeNull();
         await HttpRequestHeadersHelper.TryParse(item.RequestHeaders, out var oldHeaders).Should().BeTrue();
         await oldHeaders.Count.Should().BeEqualTo(0);
 
@@ -72,9 +73,12 @@ public class HttpRequestHeadersHelperTests
         database.Update(item);
         await database.Find<SubItem>(item.Id).RequestHeaders.Should().BeEqualTo(item.RequestHeaders);
         await database.Find<SubItem>(item.Id).UseDeviceHwid.Should().BeTrue();
+        await database.Find<SubItem>(item.Id).ProviderScopedHwid.Should().BeNull();
+        item.ProviderScopedHwid = true;
 
         item.RequestHeaders = "";
         database.Update(item);
         await database.Find<SubItem>(item.Id).RequestHeaders.Should().BeEqualTo("");
+        await database.Find<SubItem>(item.Id).ProviderScopedHwid.Should().BeEqualTo(true);
     }
 }

@@ -170,6 +170,7 @@ public class SpeedTestItem
     public int SpeedTestTimeout { get; set; }
     public string SpeedTestUrl { get; set; }
     public string SpeedPingTestUrl { get; set; }
+    public bool UseUpstreamRealPing { get; set; }
     public bool EnableFallbackPingUrls { get; set; } = true;
     public string? FallbackPingUrls { get; set; } = DefaultFallbackPingUrls;
     public int MixedConcurrencyCount { get; set; }
@@ -267,6 +268,7 @@ public class WebDavItem
 public class CheckUpdateItem
 {
     public bool UpdateViaProxy { get; set; } = true;
+    public bool NotifyQolReleases { get; set; }
     public List<string>? SelectedCoreTypes { get; set; }
     public List<string>? CheckPreReleaseCoreTypes { get; set; }
 }

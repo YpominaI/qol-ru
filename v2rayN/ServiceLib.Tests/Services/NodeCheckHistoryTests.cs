@@ -148,6 +148,34 @@ public class NodeCheckHistoryTests
         await db.Table<ProfileItem>().Count().Should().BeEqualTo(4);
     }
 
+    [Test]
+    public async Task Retention_ShouldOnlyDeleteAbsentProfilesAfterTheCutoff()
+    {
+        using var db = CreateDedupDatabase();
+        var restored = CreateProfile("restored");
+        var retired = CreateProfile("retired");
+        var recentlyRemoved = CreateProfile("recent");
+        retired.Port++;
+        recentlyRemoved.Port += 2;
+        RecordRun(db, [(restored, 20), (retired, 30), (recentlyRemoved, 40)]);
+
+        var start = DateTimeOffset.Parse("2026-12-01T00:00:00Z");
+        var settings = new SpeedTestItem { NodeCheckRetentionDays = 7 };
+        NodeCheckHistoryManager.Load(db, settings, start);
+        db.Insert(recentlyRemoved);
+        NodeCheckHistoryManager.Load(db, settings, start.AddDays(1));
+        db.Delete(recentlyRemoved);
+        NodeCheckHistoryManager.Load(db, settings, start.AddDays(2));
+        db.Insert(restored);
+
+        var summaries = NodeCheckHistoryManager.Load(db, settings, start.AddDays(7));
+        await summaries[restored.IndexId].Summary!.Attempts.Should().BeEqualTo(1L);
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(restored)).MissingSince.Should().BeEqualTo(0L);
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(retired)).Should().BeNull();
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(recentlyRemoved)).MissingSince
+            .Should().BeEqualTo(start.AddDays(2).ToUnixTimeSeconds());
+    }
+
     private static SQLiteConnection CreateDedupDatabase()
     {
         var db = new SQLiteConnection(":memory:", false);

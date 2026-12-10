@@ -14,6 +14,10 @@
     mc:Ignorable="d">
 
     <DockPanel Margin="{StaticResource Margin8}">
+        <StackPanel DockPanel.Dock="Top" Margin="{StaticResource Margin4}" Orientation="Horizontal" Spacing="8">
+            <CheckBox Content="{x:Static resx:ResUI.QolReleaseNotifyToggle}" IsChecked="{Binding NotifyQolReleases, Mode=TwoWay}" />
+            <Button Content="{x:Static resx:ResUI.QolReleasePage}" Command="{Binding OpenQolReleasesCmd}" />
+        </StackPanel>
         <Border
             Margin="{StaticResource Margin4}"
             VerticalAlignment="Center"

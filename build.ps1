@@ -35,6 +35,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the Git checkout status.' }
 $suffix = if ($status) { '-dirty' } else { '' }
 $hash = git -C $PSScriptRoot rev-parse --short HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the Git commit.' }
+$revision = git -C $PSScriptRoot rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the full Git commit.' }
+$commitDate = git -C $PSScriptRoot show -s --format=%cs $revision
+if ($LASTEXITCODE -ne 0 -or $commitDate -notmatch '^\d{4}-\d{2}-\d{2}$') { throw 'Cannot determine the Git commit date.' }
 $props = [xml](Get-Content -LiteralPath "$PSScriptRoot/v2rayN/Directory.Build.props" -Raw)
 $version = $props.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 $officialZip = (Resolve-Path -LiteralPath $OfficialPackage).ProviderPath
@@ -59,9 +63,16 @@ try {
 
     $project = Join-Path $PSScriptRoot 'v2rayN/v2rayN.Desktop/v2rayN.Desktop.csproj'
     # CallerFilePath is emitted into IL even when no PDB is generated.
-    & $DotNet publish $project -c Release -r win-x64 --self-contained true -o $stage `
-        "-p:PathMap=$PSScriptRoot=/_/v2rayN-qol" -p:DebugType=none -p:DebugSymbols=false -p:EnableSourceLink=false
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
+    Push-Location -LiteralPath $PSScriptRoot
+    try {
+        & $DotNet publish $project -c Release -r win-x64 --self-contained true -o $stage `
+            "-p:PathMap=$PSScriptRoot=/_/v2rayN-qol" -p:Deterministic=true -p:ContinuousIntegrationBuild=true `
+            "-p:SourceRevisionId=$revision" "-p:QoLCopyrightYear=$($commitDate.Substring(0, 4))" `
+            -p:DebugType=none -p:DebugSymbols=false -p:EnableSourceLink=false
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
+    } finally {
+        Pop-Location
+    }
     Copy-Item -LiteralPath "$assets/bin" -Destination $stage -Recurse
     foreach ($relative in 'EnableLoopback.exe', 'geoip-only-cn-private.dat', 'srss/geoip-cn.srs', 'srss/geosite-cn.srs', 'srss/geosite-geolocation-cn.srs') {
         [IO.File]::Delete((Join-Path "$stage/bin" $relative))

@@ -116,14 +116,17 @@
                     </Button.Flyout>
                 </Button>
 
-                <CheckBox
-                    x:Name="chkUseDeviceHwid"
-                    Grid.Row="3"
-                    Grid.ColumnSpan="3"
-                    Margin="{StaticResource Margin4}"
-                    HorizontalAlignment="Left"
-                    Content="{x:Static resx:ResUI.SubHwidToggle}"
-                    ToolTip.Tip="{x:Static resx:ResUI.SubHwidTip}" />
+                <StackPanel x:Name="hwidOptions" Grid.Row="3" Grid.ColumnSpan="3" Margin="{StaticResource Margin4}">
+                    <CheckBox
+                        x:Name="chkUseDeviceHwid"
+                        Content="{x:Static resx:ResUI.SubHwidToggle}"
+                        ToolTip.Tip="{x:Static resx:ResUI.SubHwidTip}" />
+                    <CheckBox
+                        x:Name="chkProviderScopedHwid"
+                        IsVisible="{Binding #chkUseDeviceHwid.IsChecked}"
+                        Content="{x:Static resx:ResUI.SubHwidProviderToggle}"
+                        ToolTip.Tip="{x:Static resx:ResUI.SubHwidProviderTip}" />
+                </StackPanel>
 
                 <TextBlock
                     Grid.Row="4"

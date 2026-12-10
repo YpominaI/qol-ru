@@ -69,15 +69,20 @@ public static class ConnectionHandler
     public static async Task<int> GetRealPingTime(IWebProxy? webProxy, CancellationToken cancellationToken = default)
     {
         var settings = AppManager.Instance.Config.SpeedTestItem;
-        var fallback = settings.EnableFallbackPingUrls
-            ? (settings.FallbackPingUrls ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            : [];
         using var client = new HttpClient(new SocketsHttpHandler
         {
             Proxy = webProxy,
             UseProxy = webProxy != null,
             ConnectTimeout = Global.LocalFetch,
         });
+        if (settings.UseUpstreamRealPing)
+        {
+            return await ProbeUpstreamPingAsync(client, settings.SpeedPingTestUrl, cancellationToken);
+        }
+
+        var fallback = settings.EnableFallbackPingUrls
+            ? (settings.FallbackPingUrls ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
 
         // Bound the whole fallback sequence, even if every endpoint stalls.
         using var budget = new CancellationTokenSource(Global.LocalFetch + TimeSpan.FromSeconds(7));
@@ -104,6 +109,36 @@ public static class ConnectionHandler
             }
         }
         return -1;
+    }
+
+    private static async Task<int> ProbeUpstreamPingAsync(HttpClient client, string address, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
+        {
+            return -1;
+        }
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Global.LocalFetch);
+            var best = int.MaxValue;
+            for (var i = 0; i < 2; i++)
+            {
+                var timer = Stopwatch.StartNew();
+                using var response = await client.GetAsync(url, timeout.Token);
+                var elapsed = (int)timer.ElapsedMilliseconds;
+                if (elapsed > 0)
+                {
+                    best = Math.Min(best, elapsed);
+                }
+                await Task.Delay(100, timeout.Token);
+            }
+            return best == int.MaxValue ? -1 : best;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is (HttpRequestException or OperationCanceledException))
+        {
+            return -1;
+        }
     }
 
     private static async Task<int> ProbePingUrlAsync(HttpClient client, Uri url, TimeSpan timeout, CancellationToken cancellationToken)

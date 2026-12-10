@@ -2677,6 +2677,18 @@ namespace ServiceLib.Resx {
         public static string SubHwidRequired => ResourceManager.GetString("SubHwidRequired", resourceCulture);
         public static string SubHwidDeviceLimit => ResourceManager.GetString("SubHwidDeviceLimit", resourceCulture);
         public static string SubHwidRedirect => ResourceManager.GetString("SubHwidRedirect", resourceCulture);
+        public static string NodeCheckHistorySaveFailed => ResourceManager.GetString("NodeCheckHistorySaveFailed", resourceCulture);
+
+        public static string QolReleaseNotifyToggle => ResourceManager.GetString("QolReleaseNotifyToggle", resourceCulture);
+
+        public static string QolReleasePage => ResourceManager.GetString("QolReleasePage", resourceCulture);
+
+        public static string QolReleaseAvailable => ResourceManager.GetString("QolReleaseAvailable", resourceCulture);
+
+        public static string SubHwidProviderToggle => ResourceManager.GetString("SubHwidProviderToggle", resourceCulture);
+
+        public static string SubHwidProviderTip => ResourceManager.GetString("SubHwidProviderTip", resourceCulture);
+
         public static string SubHwidImported => ResourceManager.GetString("SubHwidImported", resourceCulture);
         public static string SubHwidAlreadyImported => ResourceManager.GetString("SubHwidAlreadyImported", resourceCulture);
         public static string SubHappLinkUnsupported => ResourceManager.GetString("SubHappLinkUnsupported", resourceCulture);

@@ -42,6 +42,19 @@ public class SubscriptionHwidTests
     }
 
     [Test]
+    public async Task ProviderHwid_ShouldBeStableForTheSameHostAndDifferAcrossHosts()
+    {
+        var machineId = Guid.NewGuid();
+        var id = SubscriptionHwid.DeriveProviderDeviceId(machineId, new("https://example.com/sub?a=1"));
+        await id.Length.Should().BeEqualTo(64);
+        await SubscriptionHwid.DeriveProviderDeviceId(machineId, new("https://EXAMPLE.COM./another"))
+            .Should().BeEqualTo(id);
+        await SubscriptionHwid.DeriveProviderDeviceId(machineId, new("https://other.example.com/sub"))
+            .Should().NotBeEqualTo(id);
+        await SubscriptionHwid.DeriveDeviceId(machineId).Should().NotBeEqualTo(id);
+    }
+
+    [Test]
     [Arguments("x-hwid-not-supported")]
     [Arguments("x-hwid-max-devices-reached")]
     [Arguments("x-hwid-limit")]

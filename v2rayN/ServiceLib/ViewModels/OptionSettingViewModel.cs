@@ -65,6 +65,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     [Reactive] public partial bool ShowSubscriptionColorInName { get; set; }
     [Reactive] public partial bool ShowSubscriptionColorInGroup { get; set; }
     [Reactive] public partial string SpeedTestUrl { get; set; }
+    [Reactive] public partial bool UseUpstreamRealPing { get; set; }
     [Reactive] public partial string SpeedPingTestUrl { get; set; }
     [Reactive] public partial bool EnableFallbackPingUrls { get; set; }
     [Reactive] public partial string FallbackPingUrls { get; set; }
@@ -220,6 +221,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         SpeedTestUrl = _config.SpeedTestItem.SpeedTestUrl;
         MixedConcurrencyCount = _config.SpeedTestItem.MixedConcurrencyCount;
         SpeedPingTestUrl = _config.SpeedTestItem.SpeedPingTestUrl;
+        UseUpstreamRealPing = _config.SpeedTestItem.UseUpstreamRealPing;
         EnableFallbackPingUrls = _config.SpeedTestItem.EnableFallbackPingUrls;
         FallbackPingUrls = _config.SpeedTestItem.FallbackPingUrls ?? "";
         UdpTestTarget = _config.SpeedTestItem.UdpTestTarget;
@@ -229,8 +231,8 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         GeoFileSourceUrl = _config.ConstItem.GeoSourceUrl;
         SrsFileSourceUrl = _config.ConstItem.SrsSourceUrl;
         EnableRussianRulesCache = _config.ConstItem.EnableRussianRulesCache;
-        RussianRulesSource = _config.ConstItem.RussianRulesSource ?? Global.SingboxRulesetSources[1];
-        RussianRulesMirrors = _config.ConstItem.RussianRulesMirrors ?? RussianRulesCache.DefaultMirror;
+        RussianRulesSource = _config.ConstItem.RussianRulesSource ?? "";
+        RussianRulesMirrors = _config.ConstItem.RussianRulesMirrors ?? "";
         RoutingRulesSourceUrl = _config.ConstItem.RouteRulesTemplateSourceUrl;
         IPAPIUrl = _config.SpeedTestItem.IPAPIUrl;
         RootCertProvider = _config.GuiItem.RootCertProvider;
@@ -417,6 +419,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         _config.SpeedTestItem.MixedConcurrencyCount = MixedConcurrencyCount;
         _config.SpeedTestItem.SpeedTestUrl = SpeedTestUrl;
         _config.SpeedTestItem.SpeedPingTestUrl = SpeedPingTestUrl;
+        _config.SpeedTestItem.UseUpstreamRealPing = UseUpstreamRealPing;
         _config.SpeedTestItem.EnableFallbackPingUrls = EnableFallbackPingUrls;
         _config.SpeedTestItem.FallbackPingUrls = FallbackPingUrls;
         _config.SpeedTestItem.UdpTestTarget = UdpTestTarget;

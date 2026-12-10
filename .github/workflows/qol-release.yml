@@ -1,0 +1,75 @@
+name: QoL RU release candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    if: github.repository == 'YpominaI/qol-ru'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Compile Desktop
+        run: dotnet build ./v2rayN/v2rayN.Desktop/v2rayN.Desktop.csproj -c Release -r win-x64
+      - name: Run tests
+        run: dotnet test --project ./v2rayN/ServiceLib.Tests/ServiceLib.Tests.csproj -c Release
+
+      - name: Package Windows x64 and record hashes
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $upstreamZip = Join-Path $env:RUNNER_TEMP 'v2rayN-7.25.6-windows-64-desktop.zip'
+          $uri = 'https://github.com/2dust/v2rayN/releases/download/7.25.6/v2rayN-windows-64-desktop.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $upstreamZip -TimeoutSec 180
+          $output = Join-Path $env:RUNNER_TEMP 'qol-package'
+          ./build.ps1 -OfficialPackage $upstreamZip -OutputDir $output
+          $archive = @(Get-ChildItem -LiteralPath $output -File -Filter '*.zip')
+          if ($archive.Count -ne 1 -or $archive[0].Name -like '*-dirty.zip') {
+            throw 'Expected one archive built from a clean working tree.'
+          }
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive[0].FullName)
+          try {
+            $exe = Join-Path $env:RUNNER_TEMP 'v2rayN.exe'
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('v2rayN.exe'), $exe, $true)
+          } finally {
+            $zip.Dispose()
+          }
+          $zipHash = (Get-FileHash -LiteralPath $archive[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "zip=$($archive[0].FullName)" >> $env:GITHUB_OUTPUT
+          "sums=$output/SHA256SUMS.txt" >> $env:GITHUB_OUTPUT
+          @("$zipHash  $($archive[0].Name)", "$exeHash  v2rayN.exe") |
+            Set-Content -LiteralPath "$output/SHA256SUMS.txt" -Encoding ascii
+          @("ZIP SHA-256: ``$zipHash``", "v2rayN.exe SHA-256: ``$exeHash``") >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Attest the ZIP
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.package.outputs.zip }}
+      - name: Store the candidate for VM verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qol-ru-windows-x64
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.sums }}
+          if-no-files-found: error
+          compression-level: 0

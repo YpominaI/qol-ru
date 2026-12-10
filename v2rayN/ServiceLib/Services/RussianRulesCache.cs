@@ -4,8 +4,8 @@ namespace ServiceLib.Services;
 
 public static class RussianRulesCache
 {
-    public const string DefaultMirror = "https://cdn.jsdelivr.net/gh/runetfreedom/russia-v2ray-rules-dat@release/sing-box/rule-set-{0}/{1}.srs";
     private const int MaxFileSize = 32 * 1024 * 1024;
+    private const int MaxArchiveSize = 64 * 1024 * 1024;
     private const int MaxInflatedSize = 256 * 1024 * 1024;
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
     private static readonly ConcurrentDictionary<string, (long Length, DateTime WriteTimeUtc, bool Valid)> Validations = new();
@@ -161,26 +161,31 @@ public static class RussianRulesCache
                 return required.Where(tag => GetLocalPath(tag) is null).ToArray();
             }
 
-            var handler = new SocketsHttpHandler { UseProxy = proxyAvailable };
-            if (proxyAvailable)
-            {
-                var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-                handler.Proxy = new WebProxy($"socks5://{Global.Loopback}:{port}");
-            }
-            using var client = new HttpClient(handler)
-            {
-                Timeout = TimeSpan.FromSeconds(8),
-                MaxResponseContentBufferSize = MaxFileSize,
-            };
+            using var client = CreateDownloadClient(proxyAvailable);
             var source = config.ConstItem.RussianRulesSource?.Trim();
-            if (string.IsNullOrEmpty(source))
-            {
-                source = Global.SingboxRulesetSources[1];
-            }
-            var mirrors = (config.ConstItem.RussianRulesMirrors ?? DefaultMirror).Split(
+            var mirrors = (config.ConstItem.RussianRulesMirrors ?? RussianRulesRelease.LegacySrsMirror).Split(
                 ['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            await Parallel.ForEachAsync(pending, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-                async (tag, token) => await DownloadAsync(client, tag, [source, .. mirrors], token));
+            var usePinnedSource = string.IsNullOrEmpty(source) || source == RussianRulesRelease.LegacySrsSource;
+            var customSources = (usePinnedSource ? mirrors : [source!, .. mirrors])
+                .Where(mirror => mirror != RussianRulesRelease.LegacySrsMirror
+                    && mirror != RussianRulesRelease.LegacySrsSource).ToArray();
+            var directory = Path.GetDirectoryName(GetPath("geoip-ru"))!;
+            if (usePinnedSource)
+            {
+                // A fixed release does not get fresher. Fetch it only for missing rules.
+                await TryInstallPinnedAsync(client, pending.Where(tag => GetLocalPath(tag) is null), directory, ct);
+            }
+            if (customSources.Length > 0)
+            {
+                var customPending = usePinnedSource ? pending.Where(tag => GetLocalPath(tag) is null) : pending;
+                await Parallel.ForEachAsync(customPending,
+                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+                    async (tag, token) => await DownloadAsync(client, tag, customSources, token));
+            }
+            if (!usePinnedSource && mirrors.Contains(RussianRulesRelease.LegacySrsMirror))
+            {
+                await TryInstallPinnedAsync(client, pending.Where(tag => GetLocalPath(tag) is null), directory, ct);
+            }
             return required.Where(tag => GetLocalPath(tag) is null).ToArray();
         }
         finally
@@ -216,6 +221,74 @@ public static class RussianRulesCache
         AppEvents.RussianRulesCacheChanged.Publish();
     }
 
+    internal static HttpClient CreateDownloadClient(bool proxyAvailable, long maxSize = MaxArchiveSize)
+    {
+        var handler = new SocketsHttpHandler { UseProxy = proxyAvailable };
+        if (proxyAvailable)
+        {
+            var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+            handler.Proxy = new WebProxy($"socks5://{Global.Loopback}:{port}");
+        }
+        return new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+            MaxResponseContentBufferSize = maxSize,
+        };
+    }
+
+    private static async Task TryInstallPinnedAsync(HttpClient client, IEnumerable<string> tags, string directory,
+        CancellationToken ct)
+    {
+        try
+        {
+            await InstallPinnedAsync(client, tags, directory, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is
+            (HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException))
+        {
+            Logging.SaveLog(nameof(RussianRulesCache), ex);
+        }
+    }
+
+    internal static async Task InstallPinnedAsync(HttpClient client, IEnumerable<string> tags, string directory,
+        CancellationToken ct)
+    {
+        var requested = tags.Where(IsGeoTag).Distinct().ToArray();
+        if (requested.Length == 0)
+        {
+            return;
+        }
+        var bytes = await RussianRulesRelease.DownloadAsync(client, "sing-box.zip", ct);
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var archive = new ZipArchive(stream);
+        Directory.CreateDirectory(directory);
+        foreach (var tag in requested)
+        {
+            ct.ThrowIfCancellationRequested();
+            var type = tag[..tag.IndexOf('-')];
+            var entry = archive.GetEntry($"rule-set-{type}/{tag}.srs");
+            if (entry is null || entry.Length > MaxFileSize)
+            {
+                continue;
+            }
+            var target = Path.Combine(directory, $"{tag}.srs");
+            var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                entry.ExtractToFile(temporary);
+                if (HasCompleteSrsPayload(temporary))
+                {
+                    File.Move(temporary, target, overwrite: true);
+                    Validations.TryRemove(target, out _);
+                }
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
     private static async Task DownloadAsync(HttpClient client, string tag, string[] sources, CancellationToken ct)
     {
         var type = tag[..tag.IndexOf('-')];
@@ -231,7 +304,13 @@ public static class RussianRulesCache
                     continue;
                 }
 
-                var bytes = await client.GetByteArrayAsync(uri, ct);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                var bytes = await client.GetByteArrayAsync(uri, timeout.Token);
+                if (bytes.Length > MaxFileSize)
+                {
+                    continue;
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await File.WriteAllBytesAsync(temporary, bytes, ct);
                 if (!HasCompleteSrsPayload(temporary))
@@ -239,6 +318,7 @@ public static class RussianRulesCache
                     continue;
                 }
                 File.Move(temporary, target, overwrite: true);
+                Validations.TryRemove(target, out _);
                 return;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)

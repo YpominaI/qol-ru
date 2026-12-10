@@ -47,30 +47,12 @@ internal static class RussianGeoData
                     continue;
                 }
 
-                using var handler = new SocketsHttpHandler { UseProxy = proxyAvailable };
-                if (proxyAvailable)
-                {
-                    var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-                    handler.Proxy = new WebProxy($"socks5://{Global.Loopback}:{port}");
-                }
-                using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = MaxFileSize };
-                var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+                using var client = RussianRulesCache.CreateDownloadClient(proxyAvailable, MaxFileSize);
                 try
                 {
-                    var url = string.Format(Global.GeoFilesSources[1], group.Key);
-                    var bytes = await client.GetByteArrayAsync(url);
-                    await File.WriteAllBytesAsync(temporary, bytes);
-                    if (!ContainsTags(temporary, required))
-                    {
-                        if (!usable)
-                        {
-                            return false;
-                        }
-                        continue;
-                    }
-                    File.Move(temporary, path, overwrite: true);
+                    await InstallPinnedAsync(client, $"{group.Key}.dat", path, required);
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException)
                 {
                     Logging.SaveLog(nameof(RussianGeoData), ex);
                     if (!usable)
@@ -78,16 +60,32 @@ internal static class RussianGeoData
                         return false;
                     }
                 }
-                finally
-                {
-                    File.Delete(temporary);
-                }
             }
             return true;
         }
         finally
         {
             DownloadGate.Release();
+        }
+    }
+
+    internal static async Task InstallPinnedAsync(HttpClient client, string asset, string path,
+        string[] required, CancellationToken ct = default)
+    {
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var bytes = await RussianRulesRelease.DownloadAsync(client, asset, ct);
+            await File.WriteAllBytesAsync(temporary, bytes, ct);
+            if (!ContainsTags(temporary, required))
+            {
+                throw new InvalidDataException($"RUv1 {asset}: invalid data or missing tags.");
+            }
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 
@@ -146,7 +144,7 @@ internal static class RussianGeoData
                     return false;
                 }
                 var nameLength = data.Read7BitEncodedInt();
-                if (nameLength is <= 0 or > 256 || file.Position + nameLength >= end)
+                if (nameLength is <= 0 or > 256 || file.Position + nameLength > end)
                 {
                     return false;
                 }

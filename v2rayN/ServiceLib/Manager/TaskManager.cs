@@ -6,6 +6,7 @@ public class TaskManager
     public static TaskManager Instance => _instance.Value;
     private Config _config;
     private Func<bool, string, Task>? _updateFunc;
+    private string? _lastNotifiedQolRelease;
 
     public void RegUpdateTask(Config config, Func<bool, string, Task> updateFunc)
     {
@@ -142,6 +143,13 @@ public class TaskManager
     private async Task UpdateTaskRunCheckUpdate()
     {
         Logging.SaveLog("Execute check update");
+
+        var qolTag = await QolReleaseNotification.CheckAsync(_config.CheckUpdateItem);
+        if (qolTag != null && qolTag != _lastNotifiedQolRelease)
+        {
+            _lastNotifiedQolRelease = qolTag;
+            NoticeManager.Instance.SendMessageAndEnqueue(string.Format(ResUI.QolReleaseAvailable, qolTag));
+        }
 
         var updateService = new UpdateService(_config, async (success, msg) => await Task.CompletedTask);
 

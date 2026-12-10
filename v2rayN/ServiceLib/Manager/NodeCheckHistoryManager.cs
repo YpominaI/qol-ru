@@ -48,6 +48,7 @@ public static class NodeCheckHistoryManager
         catch (Exception ex)
         {
             Logging.SaveLog(nameof(NodeCheckHistoryManager), ex);
+            NoticeManager.Instance.SendMessageAndEnqueue(ResUI.NodeCheckHistorySaveFailed);
             return [];
         }
         finally
@@ -100,46 +101,10 @@ public static class NodeCheckHistoryManager
         await Gate.WaitAsync();
         try
         {
-            var db = SQLiteHelper.Instance;
-            await db.RunInTransactionAsync(EnsureFormat);
-            var history = await db.TableAsync<NodeCheckHistory>().ToListAsync();
-            var profiles = await db.TableAsync<ProfileItem>().ToListAsync();
-            var keys = profiles.ToDictionary(profile => profile.IndexId, GetKey);
-            var present = keys.Values.ToHashSet();
-            var now = DateTimeOffset.UtcNow;
-            var cutoff = now.AddDays(-Math.Clamp(settings.NodeCheckRetentionDays, 1, 3650)).ToUnixTimeSeconds();
-            var changed = new List<NodeCheckHistory>();
-            var summaries = new Dictionary<string, NodeCheckSummary>();
-            foreach (var row in history)
-            {
-                if (row.MissingSince != 0 && row.MissingSince <= cutoff)
-                {
-                    await db.DeleteAsync(row);
-                    continue;
-                }
-
-                if (present.Contains(row.Key))
-                {
-                    if (row.MissingSince != 0)
-                    {
-                        row.MissingSince = 0;
-                        changed.Add(row);
-                    }
-                    summaries[row.Key] = Summarize(row, settings.NodeCheckRecentCount);
-                }
-                else if (row.MissingSince == 0)
-                {
-                    row.MissingSince = now.ToUnixTimeSeconds();
-                    changed.Add(row);
-                }
-            }
-
-            if (changed.Count > 0)
-            {
-                await db.UpdateAllAsync(changed);
-            }
-            return keys.ToDictionary(pair => pair.Key,
-                pair => (pair.Value, summaries.GetValueOrDefault(pair.Value)));
+            Dictionary<string, (string Key, NodeCheckSummary? Summary)> summaries = [];
+            await SQLiteHelper.Instance.RunInTransactionAsync(db =>
+                summaries = Load(db, settings, DateTimeOffset.UtcNow));
+            return summaries;
         }
         catch (Exception ex)
         {
@@ -150,6 +115,39 @@ public static class NodeCheckHistoryManager
         {
             Gate.Release();
         }
+    }
+
+    internal static Dictionary<string, (string Key, NodeCheckSummary? Summary)> Load(
+        SQLiteConnection db, SpeedTestItem settings, DateTimeOffset now)
+    {
+        EnsureFormat(db);
+        var keys = db.Table<ProfileItem>().ToList().ToDictionary(profile => profile.IndexId, GetKey);
+        var present = keys.Values.ToHashSet();
+        var cutoff = now.AddDays(-Math.Clamp(settings.NodeCheckRetentionDays, 1, 3650)).ToUnixTimeSeconds();
+        var summaries = new Dictionary<string, NodeCheckSummary>();
+        foreach (var row in db.Table<NodeCheckHistory>().ToList())
+        {
+            if (present.Contains(row.Key))
+            {
+                if (row.MissingSince != 0)
+                {
+                    row.MissingSince = 0;
+                    db.Update(row);
+                }
+                summaries[row.Key] = Summarize(row, settings.NodeCheckRecentCount);
+            }
+            else if (row.MissingSince == 0)
+            {
+                row.MissingSince = now.ToUnixTimeSeconds();
+                db.Update(row);
+            }
+            else if (row.MissingSince <= cutoff)
+            {
+                db.Delete(row);
+            }
+        }
+        return keys.ToDictionary(pair => pair.Key,
+            pair => (pair.Value, summaries.GetValueOrDefault(pair.Value)));
     }
 
     private static NodeCheckSummary Summarize(NodeCheckHistory history, int recentCount)

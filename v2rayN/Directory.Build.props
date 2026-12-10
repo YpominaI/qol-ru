@@ -29,4 +29,8 @@
         <PublishSingleFile>true</PublishSingleFile>
         <PublishReadyToRun>false</PublishReadyToRun>
     </PropertyGroup>
+
+    <PropertyGroup Condition="'$(QoLCopyrightYear)' != ''">
+        <Copyright>Copyright © 2017-$(QoLCopyrightYear) $(Authors)</Copyright>
+    </PropertyGroup>
 </Project>
