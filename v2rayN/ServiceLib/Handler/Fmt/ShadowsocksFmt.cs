@@ -280,34 +280,42 @@ public class ShadowsocksFmt : BaseFmt
 
     public static List<ProfileItem>? ResolveSip008(string result)
     {
-        //SsSIP008
-        var lstSsServer = JsonUtils.Deserialize<List<SsServer>>(result);
-        if (lstSsServer?.Count <= 0)
+        var servers = JsonUtils.Deserialize<List<SsServer>>(result);
+        if (servers is null || servers.Count == 0)
         {
-            var ssSIP008 = JsonUtils.Deserialize<SsSIP008>(result);
-            if (ssSIP008?.servers?.Count > 0)
-            {
-                lstSsServer = ssSIP008.servers;
-            }
+            servers = JsonUtils.Deserialize<SsSIP008>(result)?.servers;
         }
 
-        if (lstSsServer?.Count > 0)
+        if (servers is not { Count: > 0 })
         {
-            List<ProfileItem> lst = [];
-            foreach (var it in lstSsServer)
-            {
-                var ssItem = new ProfileItem()
-                {
-                    Remarks = it.remarks,
-                    Password = it.password,
-                    Address = it.server,
-                    Port = it.server_port.ToInt()
-                };
-                ssItem.SetProtocolExtra(new ProtocolExtraItem() { SsMethod = it.method });
-                lst.Add(ssItem);
-            }
-            return lst;
+            return null;
         }
-        return null;
+
+        List<ProfileItem> profiles = [];
+        foreach (var server in servers)
+        {
+            var port = server.server_port.ValueKind switch
+            {
+                JsonValueKind.Number when server.server_port.TryGetInt32(out var number) => number,
+                JsonValueKind.String => server.server_port.GetString().ToInt(),
+                _ => 0
+            };
+            if (port is < 1 or > 65535)
+            {
+                continue;
+            }
+
+            var profile = new ProfileItem
+            {
+                Remarks = server.remarks,
+                Password = server.password,
+                Address = server.server,
+                Port = port
+            };
+            profile.SetProtocolExtra(new ProtocolExtraItem { SsMethod = server.method });
+            profiles.Add(profile);
+        }
+
+        return profiles.Count > 0 ? profiles : null;
     }
 }
