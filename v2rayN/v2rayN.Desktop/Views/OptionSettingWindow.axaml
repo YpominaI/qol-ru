@@ -1326,7 +1326,7 @@
                     <Grid
                         Margin="{StaticResource Margin4}"
                         ColumnDefinitions="2*,Auto,3*"
-                         RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                         RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                         <Grid.Styles>
                             <Style Selector="TextBlock">
                                 <Setter Property="Margin" Value="{StaticResource Margin4}" />
@@ -1431,21 +1431,30 @@
                          <StackPanel x:Name="zapretSettings" Grid.Row="28" Grid.ColumnSpan="3" IsVisible="{Binding BlIsWindows}">
                             <TextBlock Classes="section" Text="TUN и zapret" />
                             <TextBlock Text="Чтобы zapret не перехватывал трафик виртуального TUN, привяжите его к Ethernet или Wi-Fi." />
-                            <TextBlock Text="1. Выберите адаптер, через который ПК выходит в интернет." />
+                            <TextBlock Text="Выберите адаптер, через который ПК выходит в интернет." />
                             <ComboBox
                                 x:Name="cmbZapretInterface"
                                 Margin="{StaticResource Margin4}"
                                 HorizontalAlignment="Left"
                                 AutomationProperties.Name="Физический адаптер для zapret"
                                 PlaceholderText="Выберите сетевой адаптер" />
-                            <TextBlock Text="2. Выберите свой .bat из папки Flowseal. Клиент сохранит копию рядом с исходным файлом." />
+                            <TextBlock Text="Выберите исходную стратегию Flowseal. Копия сохранится рядом с ней." />
                             <Button
                                 x:Name="btnZapretStrategy"
                                 Margin="{StaticResource Margin4}"
                                 Click="CreateZapretStrategy_Click"
                                 Content="Выбрать стратегию и создать копию…"
                                 IsEnabled="False" />
-                            <TextBlock x:Name="txtZapretStrategyStatus" IsVisible="{Binding #txtZapretStrategyStatus.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            <TextBlock Text="Если служба zapret уже установлена с копией (TUN N), включите автопривязку. Windows будет обновлять номер выбранного адаптера." TextWrapping="Wrap" />
+                            <WrapPanel Orientation="Horizontal">
+                                <Button x:Name="btnBindZapretService" Margin="{StaticResource Margin4}"
+                                        Click="ConfigureZapretServiceBinding_Click" IsEnabled="False"
+                                        Content="Включить автопривязку службы" />
+                                <Button x:Name="btnRemoveZapretServiceBinding" Margin="{StaticResource Margin4}"
+                                        Click="ConfigureZapretServiceBinding_Click" Content="Отключить автопривязку" />
+                            </WrapPanel>
+                            <TextBlock x:Name="txtZapretStrategyStatus" TextWrapping="Wrap"
+                                       IsVisible="{Binding #txtZapretStrategyStatus.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

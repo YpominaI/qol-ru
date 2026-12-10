@@ -51,6 +51,7 @@
 		<EmbeddedResource Include="Assets\v2rayN.ico">
 			<CopyToOutputDirectory>Never</CopyToOutputDirectory>
 		</EmbeddedResource>
+		<EmbeddedResource Include="Common\ZapretServiceBinding.ps1" LogicalName="ZapretServiceBinding.ps1" />
 		<Compile Update="Views\FullConfigTemplateWindow.axaml.cs">
 		  <DependentUpon>FullConfigTemplateWindow.axaml</DependentUpon>
 		</Compile>

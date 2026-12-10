@@ -9,6 +9,7 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
 {
     private static Config _config;
     private bool _loadingZapretAdapters;
+    private bool _changingZapretServiceBinding;
 
     public OptionSettingWindow()
     {
@@ -16,7 +17,11 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
 
         Loaded += Window_Loaded;
         settingsTabs.SelectionChanged += SettingsTabs_SelectionChanged;
-        cmbZapretInterface.SelectionChanged += (_, _) => btnZapretStrategy.IsEnabled = cmbZapretInterface.SelectedItem != null;
+        cmbZapretInterface.SelectionChanged += (_, _) =>
+        {
+            btnZapretStrategy.IsEnabled = cmbZapretInterface.SelectedItem != null;
+            UpdateZapretServiceButtons();
+        };
         btnCancel.Click += (s, e) => Close();
         _config = AppManager.Instance.Config;
 
@@ -228,7 +233,7 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
             var selected = cmbZapretInterface.SelectedItem as ZapretTunCompatibility.Adapter;
             var adapters = await ZapretTunCompatibility.GetPhysicalAdaptersAsync();
             cmbZapretInterface.ItemsSource = adapters;
-            cmbZapretInterface.SelectedItem = adapters.FirstOrDefault(adapter => adapter == selected);
+            cmbZapretInterface.SelectedItem = adapters.FirstOrDefault(adapter => adapter.Id == selected?.Id);
             if (adapters.Length == 1)
             {
                 cmbZapretInterface.SelectedIndex = 0;
@@ -245,6 +250,52 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
         {
             _loadingZapretAdapters = false;
         }
+    }
+
+    private async void ConfigureZapretServiceBinding_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!OperatingSystem.IsWindows() || _changingZapretServiceBinding)
+        {
+            return;
+        }
+
+        var remove = sender == btnRemoveZapretServiceBinding;
+        var adapter = cmbZapretInterface.SelectedItem as ZapretTunCompatibility.Adapter;
+        if (!remove && adapter == null)
+        {
+            return;
+        }
+
+        _changingZapretServiceBinding = true;
+        UpdateZapretServiceButtons();
+        try
+        {
+            var result = await ZapretTunCompatibility.ConfigureServiceBindingAsync(remove ? null : adapter!.Id);
+            txtZapretStrategyStatus.Text = result switch
+            {
+                ZapretTunCompatibility.ServiceBindingResult.Success when remove => "Автопривязка отключена. Настройки службы сохранены.",
+                ZapretTunCompatibility.ServiceBindingResult.Success => $"Автопривязка к «{adapter!.Name}» включена.",
+                ZapretTunCompatibility.ServiceBindingResult.NotTunStrategy => "Служба zapret не установлена с копией (TUN N). Выберите такую копию в service.bat.",
+                ZapretTunCompatibility.ServiceBindingResult.Cancelled => "Запрос прав администратора отменён.",
+                _ => "Не удалось изменить задачу автопривязки в планировщике Windows.",
+            };
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog(nameof(ZapretTunCompatibility), ex);
+            txtZapretStrategyStatus.Text = "Не удалось открыть настройку автопривязки службы zapret.";
+        }
+        finally
+        {
+            _changingZapretServiceBinding = false;
+            UpdateZapretServiceButtons();
+        }
+    }
+
+    private void UpdateZapretServiceButtons()
+    {
+        btnBindZapretService.IsEnabled = !_changingZapretServiceBinding && cmbZapretInterface.SelectedItem != null;
+        btnRemoveZapretServiceBinding.IsEnabled = !_changingZapretServiceBinding;
     }
 
     private async void CreateZapretStrategy_Click(object? sender, RoutedEventArgs e)
@@ -365,8 +416,9 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
             settingsTabs.SelectedItem = tabQol;
             Dispatcher.UIThread.Post(() =>
             {
-                zapretSettings.BringIntoView();
                 cmbZapretInterface.Focus();
+                zapretSettings.BringIntoView();
+                btnBindZapretService.BringIntoView();
             }, DispatcherPriority.Loaded);
             return;
         }

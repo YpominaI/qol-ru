@@ -1,9 +1,9 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace v2rayN.Desktop.Common;
 
-[SupportedOSPlatform("windows")]
 internal static class ZapretTunCompatibility
 {
     private static readonly Regex StrategyLaunch = new(
@@ -13,11 +13,14 @@ internal static class ZapretTunCompatibility
         """--wf-(?:iface|raw|raw-filter)(?==|[ \t\r\n"]|$)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    internal sealed record Adapter(int Index, string Name)
+    private static string PowerShellPath => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+
+    internal sealed record Adapter(Guid Id, int Index, string Name)
     {
         public override string ToString() => $"{Name} (№ {Index})";
     }
 
+    [SupportedOSPlatform("windows")]
     internal static async Task<Adapter[]> GetPhysicalAdaptersAsync()
     {
         const string script = """
@@ -25,10 +28,10 @@ internal static class ZapretTunCompatibility
             $ErrorActionPreference = 'Stop'
             [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
             Get-NetAdapter -Physical | Where-Object Status -eq Up | ForEach-Object {
-                '{0}{1}{2}' -f $_.ifIndex, [char]9, $_.Name
+                '{0}{1}{2}{1}{3}' -f $_.InterfaceGuid, [char]9, $_.ifIndex, $_.Name
             }
             """;
-        var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+        var startInfo = new ProcessStartInfo(PowerShellPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -41,7 +44,7 @@ internal static class ZapretTunCompatibility
         }
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("PowerShell не запустился.");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var output = process.StandardOutput.ReadToEndAsync();
         try
         {
@@ -63,13 +66,50 @@ internal static class ZapretTunCompatibility
         var adapters = new List<Adapter>();
         foreach (var line in (await output).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var fields = line.TrimEnd('\r').Split('\t', 2);
-            if (fields.Length == 2 && int.TryParse(fields[0], out var index) && index > 0)
+            var fields = line.TrimEnd('\r').Split('\t', 3);
+            if (fields.Length == 3 && Guid.TryParse(fields[0], out var id) && id != Guid.Empty
+                && int.TryParse(fields[1], out var index) && index > 0)
             {
-                adapters.Add(new(index, fields[1]));
+                adapters.Add(new(id, index, fields[2]));
             }
         }
         return [.. adapters.OrderBy(adapter => adapter.Name)];
+    }
+
+    internal enum ServiceBindingResult { Success, NotTunStrategy, Cancelled, Failed }
+
+    [SupportedOSPlatform("windows")]
+    internal static async Task<ServiceBindingResult> ConfigureServiceBindingAsync(Guid? adapterId)
+    {
+        using var resource = typeof(ZapretTunCompatibility).Assembly.GetManifestResourceStream("ZapretServiceBinding.ps1")
+            ?? throw new InvalidOperationException("Не найден сценарий настройки службы zapret.");
+        using var reader = new StreamReader(resource);
+        var script = await reader.ReadToEndAsync();
+        var arguments = adapterId is Guid id ? $"-AdapterId '{id:D}'" : "-Remove";
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes($"& {{\n{script}\n}} {arguments}"));
+        var startInfo = new ProcessStartInfo(PowerShellPath)
+        {
+            UseShellExecute = true,
+            Verb = "runas",
+            WindowStyle = ProcessWindowStyle.Hidden,
+            Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}",
+        };
+        try
+        {
+            using var process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException("PowerShell не запустился.");
+            await process.WaitForExitAsync();
+            return process.ExitCode switch
+            {
+                0 => ServiceBindingResult.Success,
+                2 => ServiceBindingResult.NotTunStrategy,
+                _ => ServiceBindingResult.Failed,
+            };
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return ServiceBindingResult.Cancelled;
+        }
     }
 
     internal static async Task<string> CreateStrategyCopyAsync(string source, int interfaceIndex)
