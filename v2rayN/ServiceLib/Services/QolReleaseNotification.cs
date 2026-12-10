@@ -3,7 +3,7 @@ namespace ServiceLib.Services;
 internal static class QolReleaseNotification
 {
     internal const string ReleasesUrl = "https://github.com/YpominaI/qol-ru/releases";
-    private const int CurrentRevision = 1; // v7.25.6-qol.1
+    private const int CurrentRevision = 2; // v7.25.6-qol.2
     private static readonly Regex TagPattern = new(
         @"^v(?<version>[0-9]+\.[0-9]+\.[0-9]+)-qol\.(?<revision>[0-9]+)(?:-beta\.(?<beta>[0-9]+))?$");
 

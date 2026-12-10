@@ -90,7 +90,8 @@ Get-FileHash -Algorithm SHA256 .\downloaded\v2rayN.exe, .\rebuilt\v2rayN.exe
 
 | Версия | Архив для Windows x64 |
 |---|---|
-| [7.25.6 QoL RU, стабильная](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol.1) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol.1/v2rayN-QoL-RU-7.25.6-windows-x64.zip) |
+| [7.25.6 QoL RU, выпуск 2](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol.2) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol.2/v2rayN-QoL-RU-7.25.6-qol.2-windows-x64.zip) |
+| [7.25.6 QoL RU, выпуск 1](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol.1) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol.1/v2rayN-QoL-RU-7.25.6-windows-x64.zip) |
 | [Бета 6](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.6) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.6/v2rayN-QoL-RU-7.25.6-beta.6-windows-x64.zip) |
 | [Бета 5](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.5) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.5/v2rayN-QoL-RU-7.25.6-beta.5-windows-x64.zip) |
 | [Бета 4](https://github.com/YpominaI/qol-ru/releases/tag/v7.25.6-qol-beta.4) | [Скачать ZIP](https://github.com/YpominaI/qol-ru/releases/download/v7.25.6-qol-beta.4/v2rayN-QoL-RU-7.25.6-beta.4-windows-x64.zip) |
