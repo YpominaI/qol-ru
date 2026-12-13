@@ -8,6 +8,7 @@ public static class NodeCheckHistoryManager
     public const int MaxRecentChecks = 1000;
     private const int FormatVersion = 1;
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static DateTimeOffset _lastCleanup;
 
     public static string GetKey(ProfileItem profile)
     {
@@ -68,6 +69,7 @@ public static class NodeCheckHistoryManager
             // A measured failure takes precedence over all successful delays.
             var delay = group.Min(result => result.Delay!.Value);
             var history = db.Find<NodeCheckHistory>(group.Key) ?? new NodeCheckHistory { Key = group.Key };
+            history.MissingSince = 0;
             history.Attempts++;
             if (delay >= 0)
             {
@@ -96,14 +98,21 @@ public static class NodeCheckHistoryManager
         db.Execute("INSERT OR REPLACE INTO NodeCheckHistoryFormat (Id, Version) VALUES (1, ?)", FormatVersion);
     }
 
-    public static async Task<Dictionary<string, (string Key, NodeCheckSummary? Summary)>> LoadAsync(SpeedTestItem settings)
+    public static async Task<Dictionary<string, (string Key, NodeCheckSummary? Summary)>> LoadAsync(
+        SpeedTestItem settings, IEnumerable<string>? visibleIds = null)
     {
         await Gate.WaitAsync();
         try
         {
             Dictionary<string, (string Key, NodeCheckSummary? Summary)> summaries = [];
+            var now = DateTimeOffset.UtcNow;
+            var cleanup = now < _lastCleanup || now - _lastCleanup >= TimeSpan.FromHours(1);
             await SQLiteHelper.Instance.RunInTransactionAsync(db =>
-                summaries = Load(db, settings, DateTimeOffset.UtcNow));
+                summaries = Load(db, settings, now, visibleIds, cleanup));
+            if (cleanup)
+            {
+                _lastCleanup = now;
+            }
             return summaries;
         }
         catch (Exception ex)
@@ -118,36 +127,80 @@ public static class NodeCheckHistoryManager
     }
 
     internal static Dictionary<string, (string Key, NodeCheckSummary? Summary)> Load(
-        SQLiteConnection db, SpeedTestItem settings, DateTimeOffset now)
+        SQLiteConnection db, SpeedTestItem settings, DateTimeOffset now,
+        IEnumerable<string>? visibleIds = null, bool cleanup = true)
     {
         EnsureFormat(db);
-        var keys = db.Table<ProfileItem>().ToList().ToDictionary(profile => profile.IndexId, GetKey);
-        var present = keys.Values.ToHashSet();
-        var cutoff = now.AddDays(-Math.Clamp(settings.NodeCheckRetentionDays, 1, 3650)).ToUnixTimeSeconds();
+        var visible = visibleIds?.ToHashSet();
+        var keys = new Dictionary<string, string>();
+        if (cleanup || visible == null)
+        {
+            // Only a global snapshot can establish that a node is absent from every group.
+            var present = new HashSet<string>();
+            foreach (var profile in db.Table<ProfileItem>().Deferred())
+            {
+                var key = GetKey(profile);
+                present.Add(key);
+                if (visible == null || visible.Contains(profile.IndexId))
+                {
+                    keys[profile.IndexId] = key;
+                }
+            }
+            if (cleanup)
+            {
+                ApplyRetention(db, present, settings.NodeCheckRetentionDays, now);
+            }
+        }
+        else
+        {
+            foreach (var batch in visible.Chunk(Global.SqliteMaxBatchSize))
+            {
+                // sqlite-net translates Enumerable.Contains, not the array-to-span conversion.
+                foreach (var profile in db.Table<ProfileItem>().Where(profile => Enumerable.Contains(batch, profile.IndexId)))
+                {
+                    keys[profile.IndexId] = GetKey(profile);
+                }
+            }
+        }
+
         var summaries = new Dictionary<string, NodeCheckSummary>();
-        foreach (var row in db.Table<NodeCheckHistory>().ToList())
+        foreach (var batch in keys.Values.Distinct().Chunk(Global.SqliteMaxBatchSize))
+        {
+            foreach (var row in db.Table<NodeCheckHistory>().Where(row => Enumerable.Contains(batch, row.Key)))
+            {
+                // A node may return and disappear again between global cleanups.
+                if (row.MissingSince != 0)
+                {
+                    db.Execute("UPDATE NodeCheckHistory SET MissingSince = 0 WHERE Key = ?", row.Key);
+                }
+                summaries[row.Key] = Summarize(row, settings.NodeCheckRecentCount);
+            }
+        }
+        return keys.ToDictionary(pair => pair.Key,
+            pair => (pair.Value, summaries.GetValueOrDefault(pair.Value)));
+    }
+
+    private static void ApplyRetention(SQLiteConnection db, HashSet<string> present, int retentionDays, DateTimeOffset now)
+    {
+        var cutoff = now.AddDays(-Math.Clamp(retentionDays, 1, 3650)).ToUnixTimeSeconds();
+        foreach (var row in db.Query<NodeCheckHistory>("SELECT Key, MissingSince FROM NodeCheckHistory"))
         {
             if (present.Contains(row.Key))
             {
                 if (row.MissingSince != 0)
                 {
-                    row.MissingSince = 0;
-                    db.Update(row);
+                    db.Execute("UPDATE NodeCheckHistory SET MissingSince = 0 WHERE Key = ?", row.Key);
                 }
-                summaries[row.Key] = Summarize(row, settings.NodeCheckRecentCount);
             }
             else if (row.MissingSince == 0)
             {
-                row.MissingSince = now.ToUnixTimeSeconds();
-                db.Update(row);
+                db.Execute("UPDATE NodeCheckHistory SET MissingSince = ? WHERE Key = ?", now.ToUnixTimeSeconds(), row.Key);
             }
             else if (row.MissingSince <= cutoff)
             {
                 db.Delete(row);
             }
         }
-        return keys.ToDictionary(pair => pair.Key,
-            pair => (pair.Value, summaries.GetValueOrDefault(pair.Value)));
     }
 
     private static NodeCheckSummary Summarize(NodeCheckHistory history, int recentCount)

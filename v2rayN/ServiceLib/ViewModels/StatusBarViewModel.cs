@@ -136,8 +136,9 @@ public partial class StatusBarViewModel : MyReactiveObject
 
         SystemProxySelected = (int)_config.SystemProxyItem.SysProxyType;
         this.WhenAnyValue(x => x.SystemProxySelected)
-            .Where(y => y >= 0)
-            .SubscribeAsync(async _ => await DoSystemProxySelected());
+            .Skip(1)
+            .Where(y => y >= 0 && !_syncingProxySelection)
+            .SubscribeAsync(async index => await SetListenerType((ESysProxyType)index));
 
         this.WhenAnyValue(x => x.EnableTun)
             .SubscribeAsync(async _ => await DoEnableTun());
@@ -222,8 +223,13 @@ public partial class StatusBarViewModel : MyReactiveObject
         await ConfigHandler.InitBuiltinRouting(_config);
         await RefreshRoutingsMenu();
         await InboundDisplayStatus();
-        // The view refreshes its icon on initialization; interaction handlers are not registered yet.
-        await ChangeSystemProxyAsync(_config.SystemProxyItem.SysProxyType, false);
+        // Reload installs the saved proxy or PAC only after the main core starts.
+        var type = _config.SystemProxyItem.SysProxyType;
+        if (ShouldApplyProxyAtStartup(type))
+        {
+            await ApplySystemProxyAsync(type, manual: false);
+        }
+        DisplayProxyMode(_config.SystemProxyItem.SysProxyType);
 
         BlRouting = true;
     }
@@ -369,32 +375,105 @@ public partial class StatusBarViewModel : MyReactiveObject
 
     #region System proxy and Routings
 
+    private readonly ProxySelection _proxySelection = new();
+    private bool _syncingProxySelection;
+
+    internal enum ProxyChange { Applied, Failed, Superseded }
+
+    internal sealed class ProxySelection
+    {
+        private readonly SemaphoreSlim _writer = new(1, 1);
+        private int _version;
+
+        // A superseded PAC write may have succeeded before the latest request failed.
+        internal static ESysProxyType? ModeToSync(SystemProxyItem settings, ProxyChange result)
+            => result == ProxyChange.Superseded ? null : settings.SysProxyType;
+
+        internal async Task<ProxyChange> ApplyAsync(SystemProxyItem settings, ESysProxyType type, bool manual,
+            Func<Task<bool>> ready, Func<Task<bool>> update)
+        {
+            // A slow probe must not block a newer clear. Serialize only the actual writes (including PAC).
+            var version = manual ? Interlocked.Increment(ref _version) : Volatile.Read(ref _version);
+            var canApply = await ready();
+            if (manual && !canApply)
+            {
+                await Task.Yield(); // Let the two-way binding finish before restoring the selection.
+            }
+
+            await _writer.WaitAsync();
+            try
+            {
+                if (version != Volatile.Read(ref _version) || (!manual && settings.SysProxyType != type))
+                {
+                    return ProxyChange.Superseded;
+                }
+                if (!canApply)
+                {
+                    return ProxyChange.Failed;
+                }
+                var previous = settings.SysProxyType;
+                settings.SysProxyType = type;
+                var applied = await update();
+                if (!applied)
+                {
+                    settings.SysProxyType = previous;
+                }
+                if (version != Volatile.Read(ref _version))
+                {
+                    return ProxyChange.Superseded;
+                }
+                return applied ? ProxyChange.Applied : ProxyChange.Failed;
+            }
+            finally
+            {
+                _writer.Release();
+            }
+        }
+    }
+
+    internal static bool ShouldApplyProxyAtStartup(ESysProxyType type)
+        => type is ESysProxyType.ForcedClear or ESysProxyType.Unchanged;
+
+    internal Task<ProxyChange> ApplySystemProxyAsync(ESysProxyType type, bool manual)
+        => _proxySelection.ApplyAsync(_config.SystemProxyItem, type, manual,
+            () => CoreManager.Instance.CanApplySystemProxyAsync(type, manual),
+            () => SysProxyHandler.UpdateSysProxy(_config, false));
+
     private async Task SetListenerType(ESysProxyType type)
     {
-        if (_config.SystemProxyItem.SysProxyType == type)
+        var result = await ApplySystemProxyAsync(type, manual: true);
+        if (ProxySelection.ModeToSync(_config.SystemProxyItem, result) is not { } mode)
         {
             return;
         }
-        _config.SystemProxyItem.SysProxyType = type;
-        await ChangeSystemProxyAsync(type, true);
-        NoticeManager.Instance.SendMessageEx($"{ResUI.TipChangeSystemProxy} - {_config.SystemProxyItem.SysProxyType}");
 
-        SystemProxySelected = (int)_config.SystemProxyItem.SysProxyType;
+        DisplayProxyMode(mode);
+        if (result == ProxyChange.Failed)
+        {
+            NoticeManager.Instance.SendMessageAndEnqueue(ResUI.FailedToRunCore);
+        }
+        else
+        {
+            NoticeManager.Instance.SendMessageEx($"{ResUI.TipChangeSystemProxy} - {mode}");
+        }
+        await DispatcherRefreshIconInteraction.HandleSafe(RxVoid.Default);
         await ConfigHandler.SaveConfig(_config);
     }
 
-    public async Task ChangeSystemProxyAsync(ESysProxyType type, bool blChange)
+    private void DisplayProxyMode(ESysProxyType type)
     {
-        await SysProxyHandler.UpdateSysProxy(_config, false);
-
         BlSystemProxyClear = type == ESysProxyType.ForcedClear;
         BlSystemProxySet = type == ESysProxyType.ForcedChange;
         BlSystemProxyNothing = type == ESysProxyType.Unchanged;
         BlSystemProxyPac = type == ESysProxyType.Pac;
-
-        if (blChange)
+        _syncingProxySelection = true;
+        try
         {
-            await DispatcherRefreshIconInteraction.HandleSafe(RxVoid.Default);
+            SystemProxySelected = (int)type;
+        }
+        finally
+        {
+            _syncingProxySelection = false;
         }
     }
 
@@ -428,13 +507,15 @@ public partial class StatusBarViewModel : MyReactiveObject
         }
     }
 
-    private async Task DoSystemProxySelected()
+    internal static async Task RequestTunElevationAsync(Config config, Func<Task<bool>> reboot, Action onCanceled)
     {
-        if (_config.SystemProxyItem.SysProxyType == (ESysProxyType)SystemProxySelected)
+        config.TunModeItem.EnableTun = false;
+        if (!await reboot())
         {
-            return;
+            // A canceled elevation can complete synchronously inside the two-way binding.
+            await Task.Yield();
+            onCanceled();
         }
-        await SetListenerType((ESysProxyType)SystemProxySelected);
     }
 
     private async Task DoEnableTun()
@@ -451,17 +532,12 @@ public partial class StatusBarViewModel : MyReactiveObject
             // When running as a non-administrator, reboot to administrator mode
             if (Utils.IsWindows())
             {
-                _config.TunModeItem.EnableTun = false;
-                if (!await AppManager.Instance.RebootAsAdmin(enableTun: true))
-                {
-                    // A canceled elevation can complete synchronously inside the two-way binding.
-                    await Task.Yield();
-                    RxSchedulers.MainThreadScheduler.Schedule(() =>
+                await RequestTunElevationAsync(_config, () => AppManager.Instance.RebootAsAdmin(enableTun: true),
+                    () => RxSchedulers.MainThreadScheduler.Schedule(() =>
                     {
                         EnableTun = false;
                         NoticeManager.Instance.Enqueue("TUN не включён: не удалось получить права администратора.");
-                    });
-                }
+                    }));
                 return;
             }
             else

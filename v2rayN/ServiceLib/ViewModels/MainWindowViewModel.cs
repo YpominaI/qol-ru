@@ -673,6 +673,19 @@ public partial class MainWindowViewModel : MyReactiveObject
     private bool _hasNextReloadJob = false;
     private readonly SemaphoreSlim _reloadSemaphore = new(1, 1);
 
+    internal static (bool ApplyProxy, bool ResetTun) GetReloadActions(
+        CoreManager.LoadResult result, bool hasRunningCore, bool tunRequested)
+    {
+        return result switch
+        {
+            CoreManager.LoadResult.Started => (hasRunningCore, tunRequested && !hasRunningCore),
+            CoreManager.LoadResult.TunProxyNotReady => (false, true),
+            CoreManager.LoadResult.TunStartFailed => (hasRunningCore, true),
+            CoreManager.LoadResult.CoreStartFailed => (false, tunRequested),
+            _ => (false, false)
+        };
+    }
+
     public async Task Reload()
     {
         //If there are unfinished reload job, marked with next job.
@@ -711,22 +724,39 @@ public partial class MainWindowViewModel : MyReactiveObject
                 return;
             }
 
-            var tunFailed = await Task.Run(async () =>
+            var actions = await Task.Run(async () =>
             {
-                var result = await CoreManager.Instance.LoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context);
-                var failed = result == CoreManager.LoadResult.TunStartFailed;
-                if (!failed || CoreManager.Instance.HasRunningCore)
+                var main = allResult.MainResult.Context;
+                var pre = allResult.PreSocksResult?.Context;
+                var core = CoreManager.Instance;
+                var result = await core.LoadCore(main, pre);
+                var tunRequested = main.IsTunEnabled || pre?.IsTunEnabled == true;
+                var reload = GetReloadActions(result, core.HasRunningCore, tunRequested);
+                if (!reload.ApplyProxy)
                 {
-                    await SysProxyHandler.UpdateSysProxy(_config, false);
+                    return reload;
+                }
+                var change = await StatusBarViewModel.ApplySystemProxyAsync(_config.SystemProxyItem.SysProxyType, manual: false);
+                if (change != StatusBarViewModel.ProxyChange.Applied)
+                {
+                    return (ApplyProxy: false, ResetTun: reload.ResetTun || (tunRequested && !core.HasRunningCore));
                 }
                 await Task.Delay(1000);
-                return failed;
+                return reload;
             });
-            if (tunFailed)
+            if (actions.ResetTun)
             {
                 _config.TunModeItem.EnableTun = false;
                 await ConfigHandler.SaveConfig(_config);
                 RxSchedulers.MainThreadScheduler.Schedule(() => StatusBarViewModel.EnableTun = false);
+            }
+            if (!actions.ApplyProxy)
+            {
+                if (!CoreManager.Instance.HasRunningCore)
+                {
+                    ReloadResult(false);
+                }
+                return;
             }
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {

@@ -20,17 +20,39 @@ internal static class RussianRulesRelease
     internal static string GetAssetUrl(string name) =>
         $"https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/download/{Manifest.GetProperty("tag").GetString()}/{name}";
 
-    internal static bool MatchesAssetHash(string name, ReadOnlySpan<byte> bytes) =>
-        string.Equals(Convert.ToHexString(SHA256.HashData(bytes)),
-            Manifest.GetProperty("sha256").GetProperty(name).GetString(), StringComparison.OrdinalIgnoreCase);
+    internal static Asset GetAsset(string name) =>
+        new(name, Manifest.GetProperty("sha256").GetProperty(name).GetString()!);
 
-    internal static async Task<byte[]> DownloadAsync(HttpClient client, string name, CancellationToken ct = default)
+    internal sealed record Asset(string Name, string Sha256)
     {
-        var bytes = await client.GetByteArrayAsync(GetAssetUrl(name), ct);
-        if (!MatchesAssetHash(name, bytes))
+        internal bool Matches(byte[] hash) =>
+            string.Equals(Convert.ToHexString(hash), Sha256, StringComparison.OrdinalIgnoreCase);
+
+        internal async Task<bool> MatchesFileAsync(string path, long maxSize, CancellationToken ct)
         {
-            throw new InvalidDataException($"RUv1 {name}: SHA-256 mismatch.");
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    return false;
+                }
+                using var file = File.OpenRead(path);
+                return file.Length > 0 && file.Length <= maxSize && Matches(await SHA256.HashDataAsync(file, ct));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
-        return bytes;
+
+        internal async Task<byte[]> DownloadAsync(HttpClient client, CancellationToken ct = default)
+        {
+            var bytes = await client.GetByteArrayAsync(GetAssetUrl(Name), ct);
+            if (!Matches(SHA256.HashData(bytes)))
+            {
+                throw new InvalidDataException($"RUv1 {Name}: SHA-256 mismatch.");
+            }
+            return bytes;
+        }
     }
 }

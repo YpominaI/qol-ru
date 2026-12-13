@@ -103,7 +103,44 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         return msgs;
     }
 
-    public async Task UpdateGeoFileAll(bool blProxy = true, CancellationToken cancellationToken = default, bool refreshRussianCache = false)
+    internal Func<string, string> GeoPath { get; init; } = name => Utils.GetBinPath(name);
+
+    public Task UpdateGeoFileAll(bool blProxy = true, CancellationToken cancellationToken = default, bool refreshRussianCache = false)
+    {
+        var downloader = new DownloadService();
+        downloader.UpdateCompleted += (_, args) =>
+        {
+            if (!args.Success)
+            {
+                _ = UpdateFunc(false, args.Msg);
+            }
+        };
+        return UpdateGeoFileAll(downloader.DownloadSmallFilesAsync, blProxy, cancellationToken, refreshRussianCache);
+    }
+
+    internal async Task UpdateGeoFileAll(Func<List<FileDownloadRequest>, bool, CancellationToken, Task> download,
+        bool blProxy, CancellationToken cancellationToken = default, bool refreshRussianCache = false)
+    {
+        try
+        {
+            await UpdateGeoFilesAsync(download, blProxy, cancellationToken);
+            if (blProxy && refreshRussianCache)
+            {
+                await RussianRulesCache.RefreshPresetsAsync(_config, TimeSpan.Zero, cancellationToken);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logging.SaveLog(_tag, ex);
+            await UpdateFunc(false, ex.Message);
+            return;
+        }
+        await UpdateFunc(true, string.Format(ResUI.MsgDownloadGeoFileSuccessfully, "geo"));
+    }
+
+    private async Task UpdateGeoFilesAsync(Func<List<FileDownloadRequest>, bool, CancellationToken, Task> download,
+        bool blProxy, CancellationToken cancellationToken)
     {
         var requests = new List<FileDownloadRequest>();
         var pinnedDat = _config.ConstItem.GeoSourceUrl == RussianRulesRelease.LegacyDatSource;
@@ -123,40 +160,25 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         requests.Reverse();
         if (requests.Count > 0)
         {
-            await DownloadGeoFiles(requests, blProxy, cancellationToken);
+            await DownloadGeoFiles(requests, download, blProxy, cancellationToken);
         }
         if (pinnedDat || pinnedSrs)
         {
             using var client = RussianRulesCache.CreateDownloadClient(blProxy, 128 * 1024 * 1024);
-            try
+            if (pinnedDat)
             {
-                if (pinnedDat)
+                foreach (var request in datRequests)
                 {
-                    foreach (var request in datRequests)
-                    {
-                        await RussianGeoData.InstallPinnedAsync(client, request.FileName, request.FilePath, [], cancellationToken);
-                    }
-                }
-                if (pinnedSrs)
-                {
-                    await RussianRulesCache.InstallPinnedAsync(client,
-                        srsRequests.Select(request => Path.GetFileNameWithoutExtension(request.FileName)),
-                        Utils.GetBinPath("srss"), cancellationToken);
+                    await RussianGeoData.InstallPinnedAsync(client, request.FileName, request.FilePath, [], cancellationToken);
                 }
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is
-                (HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException))
+            if (pinnedSrs)
             {
-                Logging.SaveLog(_tag, ex);
-                await UpdateFunc(false, ex.Message);
-                return;
+                await RussianRulesCache.InstallPinnedAsync(client,
+                    srsRequests.Select(request => Path.GetFileNameWithoutExtension(request.FileName)),
+                    GeoPath("srss"), cancellationToken);
             }
         }
-        if (blProxy && refreshRussianCache)
-        {
-            await RussianRulesCache.RefreshPresetsAsync(_config, TimeSpan.Zero, cancellationToken);
-        }
-        await UpdateFunc(true, string.Format(ResUI.MsgDownloadGeoFileSuccessfully, "geo"));
     }
 
     #region CheckUpdate private
@@ -388,7 +410,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         [
             .. from geoName in files
             let fileName = $"{geoName}.dat"
-            let targetPath = Utils.GetBinPath($"{fileName}")
+            let targetPath = GeoPath(fileName)
             let url = string.Format(geoUrl, geoName)
             select new FileDownloadRequest()
             {
@@ -411,7 +433,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
             .. Global.OtherGeoUrls.Select(url =>
             {
                 var fileName = Path.GetFileName(url);
-                var targetPath = Utils.GetBinPath($"{fileName}");
+                var targetPath = GeoPath(fileName);
                 return new FileDownloadRequest()
                 {
                     FileUrl = url,
@@ -455,7 +477,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         geoSiteFiles.AddRange(["google", "category-ads-all"]);
 
         // Download files
-        var path = Utils.GetBinPath("srss");
+        var path = GeoPath("srss");
         if (!Directory.Exists(path))
         {
             Directory.CreateDirectory(path);
@@ -533,7 +555,7 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
                         : _config.ConstItem.SrsSourceUrl;
 
         var fileName = $"{type}-{srsName}.srs";
-        var targetPath = Path.Combine(Utils.GetBinPath("srss"), fileName);
+        var targetPath = Path.Combine(GeoPath("srss"), fileName);
         var url = string.Format(srsUrl, type, $"{type}-{srsName}", srsName);
 
         return new FileDownloadRequest()
@@ -544,62 +566,35 @@ public partial class UpdateService(Config config, Func<bool, string, Task> updat
         };
     }
 
-    private async Task DownloadGeoFiles(List<FileDownloadRequest> requests, bool blProxy, CancellationToken cancellationToken = default)
+    private static async Task DownloadGeoFiles(List<FileDownloadRequest> requests,
+        Func<List<FileDownloadRequest>, bool, CancellationToken, Task> download, bool blProxy, CancellationToken cancellationToken)
     {
-        var tmpFilePathDict = new Dictionary<string, string>();
-        var tmpFileRequests = new List<FileDownloadRequest>();
-        foreach (var request in requests)
+        // Stage beside each destination so a failed replacement cannot truncate the old file.
+        var staged = requests.Select(request => request with { FilePath = $"{request.FilePath}.{Guid.NewGuid():N}.tmp" }).ToList();
+        try
         {
-            var tmpFilePath = Utils.GetTempPath(Utils.GetGuid());
-            tmpFilePathDict[request.FilePath] = tmpFilePath;
-            tmpFileRequests.Add(request with
+            await download(staged, blProxy, cancellationToken);
+            foreach (var file in staged)
             {
-                FilePath = tmpFilePath,
-            });
-        }
-
-        DownloadService downloadHandle = new();
-        downloadHandle.UpdateCompleted += (sender2, args) =>
-        {
-            if (args.Success)
-            {
-                //_ = UpdateFunc(false, string.Format(ResUI.MsgDownloadGeoFileSuccessfully, fileName));
-
-                foreach (var request in requests)
+                if (new FileInfo(file.FilePath).Length == 0)
                 {
-                    try
-                    {
-                        //if (File.Exists(tmpFileName))
-                        //{
-                        //    File.Copy(tmpFileName, targetPath, true);
-
-                        //    File.Delete(tmpFileName);
-                        //    //await    UpdateFunc(true, "");
-                        //}
-                        var tmpFileName = tmpFilePathDict[request.FilePath];
-                        if (File.Exists(tmpFileName))
-                        {
-                            File.Copy(tmpFileName, request.FilePath, true);
-                            File.Delete(tmpFileName);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _ = UpdateFunc(false, ex.Message);
-                    }
+                    throw new InvalidDataException($"Geo: {file.FileName} is empty.");
                 }
             }
-            else
+            for (var i = 0; i < requests.Count; i++)
             {
-                _ = UpdateFunc(false, args.Msg);
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(staged[i].FilePath, requests[i].FilePath, overwrite: true);
             }
-        };
-        downloadHandle.Error += (sender2, args) =>
+        }
+        finally
         {
-            _ = UpdateFunc(false, args.GetException().Message);
-        };
-
-        await downloadHandle.DownloadSmallFilesAsync(tmpFileRequests, blProxy, cancellationToken);
+            foreach (var file in staged)
+            {
+                File.Delete(file.FilePath);
+                File.Delete(file.FilePath + ".download");
+            }
+        }
     }
 
     #endregion Geo private

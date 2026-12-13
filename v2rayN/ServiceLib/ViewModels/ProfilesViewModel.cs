@@ -448,7 +448,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         var lstServerStat = (_config.GuiItem.EnableStatistics ? StatisticsManager.Instance.ServerStat : null) ?? [];
         var lstProfileExs = await ProfileExManager.Instance.GetProfileExs();
-        var nodeChecks = await NodeCheckHistoryManager.LoadAsync(_config.SpeedTestItem);
+        var nodeChecks = await NodeCheckHistoryManager.LoadAsync(_config.SpeedTestItem, lstModel.Select(profile => profile.IndexId));
         lstModel = (from t in lstModel
                     join t2 in lstServerStat on t.IndexId equals t2.IndexId into t2b
                     from t22 in t2b.DefaultIfEmpty()

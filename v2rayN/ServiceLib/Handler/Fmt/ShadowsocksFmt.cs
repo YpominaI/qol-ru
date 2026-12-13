@@ -278,6 +278,59 @@ public class ShadowsocksFmt : BaseFmt
         return item;
     }
 
+    // Called only when no usable server or structured custom configuration was found.
+    internal static bool IsEmptyOrInvalidSip008(string data)
+    {
+        var root = JsonUtils.Deserialize<JsonElement>(data);
+        if (root.ValueKind == JsonValueKind.Undefined)
+        {
+            // A truncated subscription still has readable property names. INI and YAML are also non-JSON.
+            var prefix = data.AsSpan().TrimStart();
+            if (prefix is not ['{' or '[', ..])
+            {
+                return false;
+            }
+            var array = prefix[0] == '[';
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(data), isFinalBlock: false, state: default);
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonTokenType.PropertyName && (array
+                        ? reader.CurrentDepth == 2 && IsServerField(reader.GetString()!)
+                        : reader.CurrentDepth == 1 && reader.GetString()!.Equals("servers", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // No SIP008 marker before the first non-JSON token.
+            }
+            return false;
+        }
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            return IsEmpty(root) || root.EnumerateObject().Any(p => p.Name.Equals("servers", StringComparison.OrdinalIgnoreCase));
+        }
+        if (root.ValueKind != JsonValueKind.Array)
+        {
+            return root.ValueKind == JsonValueKind.Null;
+        }
+
+        // A bare array can also contain complete custom configs. Only inspect top-level fields.
+        return root.EnumerateArray().All(IsEmpty) || root.EnumerateArray().Any(item =>
+            item.ValueKind == JsonValueKind.Object && item.EnumerateObject().Any(p => IsServerField(p.Name)));
+
+        static bool IsServerField(string name) => name.Equals("server", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("server_port", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("method", StringComparison.OrdinalIgnoreCase);
+
+        static bool IsEmpty(JsonElement item) => item.ValueKind == JsonValueKind.Null
+            || (item.ValueKind == JsonValueKind.Object && !item.EnumerateObject().Any());
+    }
+
     public static List<ProfileItem>? ResolveSip008(string result)
     {
         var servers = JsonUtils.Deserialize<List<SsServer>>(result);
@@ -294,6 +347,11 @@ public class ShadowsocksFmt : BaseFmt
         List<ProfileItem> profiles = [];
         foreach (var server in servers)
         {
+            if (string.IsNullOrWhiteSpace(server?.server))
+            {
+                continue;
+            }
+
             var port = server.server_port.ValueKind switch
             {
                 JsonValueKind.Number when server.server_port.TryGetInt32(out var number) => number,

@@ -149,6 +149,65 @@ public class NodeCheckHistoryTests
     }
 
     [Test]
+    public async Task GroupLoad_OnlySummarizesVisibleProfilesButRetainsOtherGroups()
+    {
+        using var db = CreateDedupDatabase();
+        var visible = CreateProfile("visible");
+        var duplicate = CreateProfile("duplicate");
+        var hidden = CreateProfile("hidden");
+        hidden.Subid = "other";
+        hidden.Port++;
+        var retired = CreateProfile("retired");
+        retired.Port += 2;
+        db.InsertAll(new[] { visible, duplicate, hidden });
+        RecordRun(db, [(visible, 25), (hidden, 30), (retired, 40)]);
+        var settings = new SpeedTestItem { NodeCheckRetentionDays = 1 };
+        var start = DateTimeOffset.UtcNow;
+        var hiddenKey = NodeCheckHistoryManager.GetKey(hidden);
+        // A corrupt timestamp in another group must not prevent this group's summaries from loading.
+        db.Execute("UPDATE NodeCheckHistory SET LastSuccess = ? WHERE Key = ?", long.MaxValue, hiddenKey);
+
+        var group = NodeCheckHistoryManager.Load(db, settings, start, [visible.IndexId, duplicate.IndexId]);
+        await group.Count.Should().BeEqualTo(2);
+        await group[visible.IndexId].Summary!.Attempts.Should().BeEqualTo(1L);
+        await group[duplicate.IndexId].Summary!.Attempts.Should().BeEqualTo(1L);
+        await db.Find<NodeCheckHistory>(hiddenKey).MissingSince.Should().BeEqualTo(0L);
+
+        var ids = Enumerable.Range(1, Global.SqliteMaxBatchSize).Select(i => $"removed-{i}").Append(visible.IndexId);
+        var paged = NodeCheckHistoryManager.Load(db, settings, start.AddMinutes(1), ids, cleanup: false);
+        await paged.Single().Value.Summary!.Attempts.Should().BeEqualTo(1L);
+
+        var empty = NodeCheckHistoryManager.Load(db, settings, start.AddDays(1), []);
+        await empty.Count.Should().BeEqualTo(0);
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(retired)).Should().BeNull();
+        await db.Find<NodeCheckHistory>(hiddenKey).Attempts.Should().BeEqualTo(1L);
+    }
+
+    [Test]
+    public async Task ReturnBetweenCleanups_RestartsRetentionForViewedAndMeasuredProfiles()
+    {
+        using var db = CreateDedupDatabase();
+        var viewed = CreateProfile("viewed");
+        var measured = CreateProfile("measured");
+        measured.Port++;
+        RecordRun(db, [(viewed, 25), (measured, 30)]);
+        var settings = new SpeedTestItem { NodeCheckRetentionDays = 1 };
+        var start = DateTimeOffset.UtcNow;
+        NodeCheckHistoryManager.Load(db, settings, start);
+        db.InsertAll(new[] { viewed, measured });
+        RecordRun(db, [(measured, 35)]);
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(measured)).MissingSince.Should().BeEqualTo(0L);
+        var group = NodeCheckHistoryManager.Load(db, settings, start.AddMinutes(1), [viewed.IndexId], cleanup: false);
+        await group.Count.Should().BeEqualTo(1);
+        await group[viewed.IndexId].Summary!.Attempts.Should().BeEqualTo(1L);
+        db.DeleteAll<ProfileItem>();
+        NodeCheckHistoryManager.Load(db, settings, start.AddDays(1));
+        await db.Table<NodeCheckHistory>().Count().Should().BeEqualTo(2);
+        await db.Find<NodeCheckHistory>(NodeCheckHistoryManager.GetKey(viewed)).MissingSince
+            .Should().BeEqualTo(start.AddDays(1).ToUnixTimeSeconds());
+    }
+
+    [Test]
     public async Task Retention_ShouldOnlyDeleteAbsentProfilesAfterTheCutoff()
     {
         using var db = CreateDedupDatabase();

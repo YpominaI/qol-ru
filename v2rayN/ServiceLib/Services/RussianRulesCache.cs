@@ -8,6 +8,7 @@ public static class RussianRulesCache
     private const int MaxArchiveSize = 64 * 1024 * 1024;
     private const int MaxInflatedSize = 256 * 1024 * 1024;
     private static readonly SemaphoreSlim DownloadGate = new(1, 1);
+    private static readonly SemaphoreSlim ArchiveGate = new(1, 1);
     private static readonly ConcurrentDictionary<string, (long Length, DateTime WriteTimeUtc, bool Valid)> Validations = new();
 
     public static bool IsRussianPreset(RoutingItem? routing) =>
@@ -186,7 +187,9 @@ public static class RussianRulesCache
             {
                 await TryInstallPinnedAsync(client, pending.Where(tag => GetLocalPath(tag) is null), directory, ct);
             }
-            return required.Where(tag => GetLocalPath(tag) is null).ToArray();
+            // A stale custom rule can still be used offline, but it was not refreshed.
+            return required.Where(tag => GetLocalPath(tag) is not { } path
+                || !usePinnedSource && File.GetLastWriteTimeUtc(path) < cutoff).ToArray();
         }
         finally
         {
@@ -207,18 +210,20 @@ public static class RussianRulesCache
             return;
         }
 
-        if (AppManager.Instance.IsRunningCore(ECoreType.Xray))
-        {
-            await RussianGeoData.EnsureAsync(config, presets.SelectMany(GetPresetTags).Distinct().ToArray(),
-                proxyAvailable: true, maxAge);
-        }
+        var tags = presets.SelectMany(GetPresetTags).Distinct().ToArray();
+        var datReady = !AppManager.Instance.IsRunningCore(ECoreType.Xray)
+            || await RussianGeoData.EnsureAsync(config, tags, proxyAvailable: true, maxAge, ct);
 
         var cache = Path.GetDirectoryName(GetPath("geoip-ru"))!;
         var cachedTags = Directory.Exists(cache) ? Directory.EnumerateFiles(cache, "*.srs")
             .Select(Path.GetFileNameWithoutExtension).OfType<string>() : [];
-        await EnsureAsync(config, presets.SelectMany(GetPresetTags).Concat(cachedTags), maxAge,
+        var failed = await EnsureAsync(config, tags.Concat(cachedTags), maxAge,
             proxyAvailable: true, ct: ct);
         AppEvents.RussianRulesCacheChanged.Publish();
+        if (!datReady || failed.Length > 0)
+        {
+            throw new InvalidDataException("Не удалось обновить все базы RUv1.");
+        }
     }
 
     internal static HttpClient CreateDownloadClient(bool proxyAvailable, long maxSize = MaxArchiveSize)
@@ -250,18 +255,23 @@ public static class RussianRulesCache
         }
     }
 
+    internal static Task InstallPinnedAsync(HttpClient client, IEnumerable<string> tags, string directory,
+        CancellationToken ct) =>
+        InstallPinnedAsync(client, tags, directory, RussianRulesRelease.GetAsset("sing-box.zip"),
+            Path.Combine(Utils.GetBinPath("srss"), "runetfreedom", "sing-box.zip"), ct);
+
     internal static async Task InstallPinnedAsync(HttpClient client, IEnumerable<string> tags, string directory,
-        CancellationToken ct)
+        RussianRulesRelease.Asset asset, string archivePath, CancellationToken ct)
     {
         var requested = tags.Where(IsGeoTag).Distinct().ToArray();
         if (requested.Length == 0)
         {
             return;
         }
-        var bytes = await RussianRulesRelease.DownloadAsync(client, "sing-box.zip", ct);
-        using var stream = new MemoryStream(bytes, writable: false);
+        using var stream = await OpenPinnedArchiveAsync(client, asset, archivePath, ct);
         using var archive = new ZipArchive(stream);
         Directory.CreateDirectory(directory);
+        var incomplete = false;
         foreach (var tag in requested)
         {
             ct.ThrowIfCancellationRequested();
@@ -269,9 +279,14 @@ public static class RussianRulesCache
             var entry = archive.GetEntry($"rule-set-{type}/{tag}.srs");
             if (entry is null || entry.Length > MaxFileSize)
             {
+                incomplete = true;
                 continue;
             }
             var target = Path.Combine(directory, $"{tag}.srs");
+            if (await MatchesEntryAsync(entry, target, ct))
+            {
+                continue;
+            }
             var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
             try
             {
@@ -281,12 +296,102 @@ public static class RussianRulesCache
                     File.Move(temporary, target, overwrite: true);
                     Validations.TryRemove(target, out _);
                 }
+                else
+                {
+                    incomplete = true;
+                }
             }
             finally
             {
                 File.Delete(temporary);
             }
         }
+        if (incomplete)
+        {
+            throw new InvalidDataException("В архиве RUv1 отсутствуют или повреждены запрошенные правила.");
+        }
+    }
+
+    private static async Task<Stream> OpenPinnedArchiveAsync(HttpClient client, RussianRulesRelease.Asset asset,
+        string path, CancellationToken ct)
+    {
+        await ArchiveGate.WaitAsync(ct);
+        try
+        {
+            if (File.Exists(path))
+            {
+                FileStream? cached = null;
+                try
+                {
+                    cached = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    if (cached.Length is > 0 and <= MaxArchiveSize && asset.Matches(await SHA256.HashDataAsync(cached, ct)))
+                    {
+                        // Use the same handle we verified, even if another updater replaces the file.
+                        cached.Position = 0;
+                        var verified = cached;
+                        cached = null;
+                        return verified;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logging.SaveLog(nameof(RussianRulesCache), ex);
+                }
+                finally
+                {
+                    cached?.Dispose();
+                }
+            }
+
+            var bytes = await asset.DownloadAsync(client, ct);
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(temporary, bytes, ct);
+                File.Move(temporary, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // An unwritable archive cache must not prevent installing verified rules.
+                Logging.SaveLog(nameof(RussianRulesCache), ex);
+            }
+            finally
+            {
+                TryDeleteTemporaryArchive(temporary);
+            }
+            return new MemoryStream(bytes, writable: false);
+        }
+        finally
+        {
+            ArchiveGate.Release();
+        }
+    }
+
+    internal static void TryDeleteTemporaryArchive(string temporary)
+    {
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logging.SaveLog(nameof(RussianRulesCache), ex);
+        }
+    }
+
+    private static async Task<bool> MatchesEntryAsync(ZipArchiveEntry entry, string target, CancellationToken ct)
+    {
+        var file = new FileInfo(target);
+        if (!file.Exists || file.Length != entry.Length)
+        {
+            return false;
+        }
+        using var local = file.OpenRead();
+        using var pinned = entry.Open();
+        var expected = await SHA256.HashDataAsync(pinned, ct);
+        var actual = await SHA256.HashDataAsync(local, ct);
+        return expected.SequenceEqual(actual);
     }
 
     private static async Task DownloadAsync(HttpClient client, string tag, string[] sources, CancellationToken ct)

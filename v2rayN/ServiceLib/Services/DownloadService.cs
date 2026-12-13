@@ -63,11 +63,17 @@ public class DownloadService
         {
             UpdateCompleted?.Invoke(this, new UpdateResult(false, $"{ResUI.Downloading} 0/{requests.Count}"));
 
+            Exception? failure = null;
             var webProxy = await GetWebProxy(blProxy, cancellationToken);
             await DownloaderHelper.Instance.DownloadSmallFilesAsync(webProxy,
                 requests,
                 OnProgress,
                 cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (failure != null)
+            {
+                throw failure;
+            }
 
             void OnProgress(ReadOnlyMemory<FileDownloadState> states)
             {
@@ -77,6 +83,12 @@ public class DownloadService
                 var downloadingStates = new List<FileDownloadState>();
                 foreach (ref readonly var item in span)
                 {
+                    if (item.Error != null)
+                    {
+                        // Completion callbacks run on downloader workers; fail the awaited batch.
+                        Interlocked.CompareExchange(ref failure, item.Error, null);
+                        return;
+                    }
                     if (item.Completed)
                     {
                         completedCount++;
@@ -91,24 +103,6 @@ public class DownloadService
                 var totalTotalBytes = downloadingStates.Sum(x => x.TotalBytes);
                 var downloadingFileName = string.Join(", ", downloadingStates.Select(x => x.Request.FileName));
                 var allCompleted = completedCount == span.Length;
-                if (allCompleted)
-                {
-                    // check and throw errors if any
-                    FileDownloadState? failedState = null;
-                    foreach (ref readonly var item in span)
-                    {
-                        if (!item.IsFailed)
-                        {
-                            continue;
-                        }
-                        failedState = item;
-                        break;
-                    }
-                    if (failedState?.Error != null)
-                    {
-                        throw failedState.Error;
-                    }
-                }
                 UpdateCompleted?.Invoke(this, new UpdateResult(allCompleted, $"{completedCount}/{span.Length} | {Utils.HumanFy((long)totalSpeed / 1024)}/s {Utils.HumanFy(totalDownloadedBytes / 1024)}/{Utils.HumanFy(totalTotalBytes / 1024)} {downloadingFileName}"));
             }
         }
@@ -118,13 +112,8 @@ public class DownloadService
         }
         catch (Exception ex)
         {
-            Logging.SaveLog(_tag, ex);
-
             Error?.Invoke(this, new ErrorEventArgs(ex));
-            if (ex.InnerException != null)
-            {
-                Error?.Invoke(this, new ErrorEventArgs(ex.InnerException));
-            }
+            throw;
         }
     }
 

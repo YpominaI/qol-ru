@@ -1159,7 +1159,7 @@ public static class ConfigHandler
 
         if (name == EServerColName.NodeCheckHistory)
         {
-            var history = await NodeCheckHistoryManager.LoadAsync(config.SpeedTestItem);
+            var history = await NodeCheckHistoryManager.LoadAsync(config.SpeedTestItem, lstProfile.Select(profile => profile.IndexId));
             var rows = lstProfile.OrderBy(profile => profile.Sort)
                 .Select(profile => (Profile: profile, Checks: history.GetValueOrDefault(profile.IndexId).Summary))
                 .OrderBy(row => row.Checks is not { Attempts: > 0 });
@@ -1288,7 +1288,7 @@ public static class ConfigHandler
         await SubscriptionProfilesGate.WaitAsync();
         try
         {
-            return await DedupServerListCore(config, subId);
+            return await DedupServerListCore(config, subId, subscriptionOnly: false);
         }
         finally
         {
@@ -1296,19 +1296,20 @@ public static class ConfigHandler
         }
     }
 
-    private static async Task<(int Total, int Remaining)> DedupServerListCore(Config config, string subId)
+    private static async Task<(int Total, int Remaining)> DedupServerListCore(Config config, string subId, bool subscriptionOnly)
     {
         (int Total, int Remaining) result = default;
         await SQLiteHelper.Instance.RunInTransactionAsync(db =>
-            result = DedupServerList(db, subId, config.IndexId, config.GuiItem.KeepOlderDedupl));
+            result = DedupServerList(db, subId, config.IndexId, config.GuiItem.KeepOlderDedupl, subscriptionOnly));
         return result;
     }
 
     internal static (int Total, int Remaining) DedupServerList(
-        SQLiteConnection db, string subId, string activeId, bool keepOlder)
+        SQLiteConnection db, string subId, string activeId, bool keepOlder, bool subscriptionOnly = false)
     {
         var profiles = db.Query<ProfileItem>("SELECT * FROM ProfileItem ORDER BY rowid");
-        var candidates = subId.IsNullOrEmpty() ? profiles : profiles.Where(profile => profile.Subid == subId).ToList();
+        var candidates = profiles.Where(profile => (subId.IsNullOrEmpty() || profile.Subid == subId)
+            && (!subscriptionOnly || profile.IsSub)).ToList();
         var groups = profiles.Where(profile => profile.ConfigType.IsGroupType())
             .Select(profile => (profile.ConfigType, Extra: profile.GetProtocolExtra())).ToList();
         var referencedIds = groups.SelectMany(group => Utils.String2List(group.Extra.ChildItems) ?? []).ToHashSet();
@@ -1412,137 +1413,96 @@ public static class ConfigHandler
         return 0;
     }
 
-    /// <summary>
-    /// Compare two profile items to determine if they represent the same server
-    /// Used for matching servers across subscription updates
-    /// </summary>
-    /// <param name="o">First profile item</param>
-    /// <param name="n">Second profile item</param>
-    /// <param name="remarks">Whether to compare remarks</param>
-    /// <returns>True if the profiles match, false otherwise</returns>
-    private static bool CompareProfileItem(ProfileItem? o, ProfileItem? n, bool remarks)
+    private sealed class ProfileMatchIndex
     {
-        if (o == null || n == null)
+        private readonly Dictionary<object, ProfileItem> _first = [];
+
+        private readonly record struct FallbackText(string Value)
         {
-            return false;
+            public bool Equals(FallbackText other) => StringComparer.OrdinalIgnoreCase.Equals(Value, other.Value);
+            public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Value);
         }
 
-        var oProtocolExtra = o.GetProtocolExtra();
-        var nProtocolExtra = n.GetProtocolExtra();
-        var oTransport = o.GetTransportExtra();
-        var nTransport = n.GetTransportExtra();
-
-        return o.ConfigType == n.ConfigType
-               && AreEqual(o.Address, n.Address)
-               && o.Port == n.Port
-               && AreEqual(o.Password, n.Password)
-               && AreEqual(o.Username, n.Username)
-               && AreEqual(oProtocolExtra.VlessEncryption, nProtocolExtra.VlessEncryption)
-               && AreEqual(oProtocolExtra.SsMethod, nProtocolExtra.SsMethod)
-               && AreEqual(oProtocolExtra.VmessSecurity, nProtocolExtra.VmessSecurity)
-               && AreEqual(o.Network, n.Network)
-               && AreEqual(oTransport.RawHeaderType, nTransport.RawHeaderType)
-               && AreEqual(oTransport.Host, nTransport.Host)
-               && AreEqual(oTransport.Path, nTransport.Path)
-               && AreEqual(oTransport.XhttpMode, nTransport.XhttpMode)
-               && AreEqual(oTransport.XhttpExtra, nTransport.XhttpExtra)
-               && AreEqual(oTransport.GrpcAuthority, nTransport.GrpcAuthority)
-               && AreEqual(oTransport.GrpcServiceName, nTransport.GrpcServiceName)
-               && AreEqual(oTransport.GrpcMode, nTransport.GrpcMode)
-               && AreEqual(oTransport.KcpHeaderType, nTransport.KcpHeaderType)
-               && AreEqual(oTransport.KcpSeed, nTransport.KcpSeed)
-               && (o.ConfigType == EConfigType.Trojan || o.StreamSecurity == n.StreamSecurity)
-               && AreEqual(oProtocolExtra.Flow, nProtocolExtra.Flow)
-               && AreEqual(oProtocolExtra.SalamanderPass, nProtocolExtra.SalamanderPass)
-               && AreEqual(o.Sni, n.Sni)
-               && AreEqual(o.Alpn, n.Alpn)
-               && AreEqual(o.Fingerprint, n.Fingerprint)
-               && AreEqual(o.PublicKey, n.PublicKey)
-               && AreEqual(o.ShortId, n.ShortId)
-               && AreEqual(o.Finalmask, n.Finalmask)
-               && (!remarks || o.Remarks == n.Remarks);
-
-        static bool AreEqual(string? a, string? b)
+        public ProfileMatchIndex(IEnumerable<ProfileItem> profiles)
         {
-            return string.Equals(a, b) || (string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b));
+            foreach (var profile in profiles)
+            {
+                foreach (var key in MatchKeys(profile))
+                {
+                    // Preserve FirstOrDefault within each matching tier, including profiles without statistics.
+                    _first.TryAdd(key, profile);
+                }
+            }
         }
-    }
 
-    /// <summary>
-    /// Searches the specified collection for a profile item that matches the target profile item based on a series of
-    /// criteria.
-    /// </summary>
-    /// <remarks>The method attempts to find a match by comparing the target's remarks, address, port, and
-    /// password in various combinations. The search is performed in order of specificity, starting with the most
-    /// detailed comparison. If no match is found at any stage, the method returns null.</remarks>
-    /// <param name="source">An enumerable collection of profile items to search. This parameter can be null.</param>
-    /// <param name="target">The profile item to match against items in the source collection. This parameter can be null.</param>
-    /// <returns>A profile item from the source collection that matches the target item according to defined criteria; otherwise,
-    /// null if no match is found or if either parameter is null.</returns>
-    private static ProfileItem? FindMatchedProfileItem(IEnumerable<ProfileItem>? source, ProfileItem? target)
-    {
-        if (source == null || target == null)
+        public ProfileItem? Find(ProfileItem target)
         {
+            foreach (var key in MatchKeys(target))
+            {
+                if (_first.TryGetValue(key, out var match))
+                {
+                    return match;
+                }
+            }
             return null;
         }
 
-        var matchedItem = source.FirstOrDefault(t => CompareProfileItem(t, target, true));
-        if (matchedItem != null)
+        // Distinct key shapes in descending priority. Only the fallback endpoints ignore case.
+        private static IEnumerable<object> MatchKeys(ProfileItem profile)
         {
-            return matchedItem;
-        }
-
-        if (target.Remarks.IsNotEmpty())
-        {
-            matchedItem = source.FirstOrDefault(t => t.Remarks == target.Remarks);
-            if (matchedItem != null)
+            var protocol = profile.GetProtocolExtra();
+            var transport = profile.GetTransportExtra();
+            yield return new
             {
-                return matchedItem;
+                profile.ConfigType,
+                Address = profile.Address ?? "",
+                profile.Port,
+                Password = profile.Password ?? "",
+                Username = profile.Username ?? "",
+                VlessEncryption = protocol.VlessEncryption ?? "",
+                SsMethod = protocol.SsMethod ?? "",
+                VmessSecurity = protocol.VmessSecurity ?? "",
+                Network = profile.Network ?? "",
+                RawHeaderType = transport.RawHeaderType ?? "",
+                Host = transport.Host ?? "",
+                Path = transport.Path ?? "",
+                XhttpMode = transport.XhttpMode ?? "",
+                XhttpExtra = transport.XhttpExtra ?? "",
+                GrpcAuthority = transport.GrpcAuthority ?? "",
+                GrpcServiceName = transport.GrpcServiceName ?? "",
+                GrpcMode = transport.GrpcMode ?? "",
+                KcpHeaderType = transport.KcpHeaderType ?? "",
+                KcpSeed = transport.KcpSeed ?? "",
+                StreamSecurity = profile.ConfigType == EConfigType.Trojan ? null : profile.StreamSecurity,
+                Flow = protocol.Flow ?? "",
+                SalamanderPass = protocol.SalamanderPass ?? "",
+                Sni = profile.Sni ?? "",
+                Alpn = profile.Alpn ?? "",
+                Fingerprint = profile.Fingerprint ?? "",
+                PublicKey = profile.PublicKey ?? "",
+                ShortId = profile.ShortId ?? "",
+                Finalmask = profile.Finalmask ?? "",
+                profile.Remarks,
+            };
+            if (profile.Remarks.IsNotEmpty())
+            {
+                yield return new { profile.Remarks };
             }
-        }
-
-        if (target.Address.IsNotEmpty() && target.Port > 0 && target.Password.IsNotEmpty())
-        {
-            matchedItem = source.FirstOrDefault(t =>
-                IsSameText(t.Address, target.Address) &&
-                t.Port == target.Port &&
-                IsSameText(t.Password, target.Password));
-            if (matchedItem != null)
+            if (profile.Address.IsNullOrEmpty())
             {
-                return matchedItem;
-            }
-        }
-
-        if (target.Address.IsNotEmpty() && target.Port > 0)
-        {
-            matchedItem = source.FirstOrDefault(t =>
-                IsSameText(t.Address, target.Address) &&
-                t.Port == target.Port);
-            if (matchedItem != null)
-            {
-                return matchedItem;
-            }
-        }
-
-        if (target.Address.IsNotEmpty())
-        {
-            matchedItem = source.FirstOrDefault(t => IsSameText(t.Address, target.Address));
-            if (matchedItem != null)
-            {
-                return matchedItem;
-            }
-        }
-
-        return null;
-
-        static bool IsSameText(string? left, string? right)
-        {
-            if (left.IsNullOrEmpty() || right.IsNullOrEmpty())
-            {
-                return false;
+                yield break;
             }
 
-            return string.Equals(left.TrimEx(), right.TrimEx(), StringComparison.OrdinalIgnoreCase);
+            var address = new FallbackText(profile.Address.TrimEx());
+            if (profile.Port > 0)
+            {
+                if (profile.Password.IsNotEmpty())
+                {
+                    yield return new { address, profile.Port, Password = new FallbackText(profile.Password.TrimEx()) };
+                }
+                yield return new { address, profile.Port };
+            }
+            yield return new { address };
         }
     }
 
@@ -1975,6 +1935,11 @@ public static class ConfigHandler
             }
         }
 
+        // Raw import accepts arbitrary text and would replace the subscription even after SIP008 validation failed.
+        if (isSub && ShadowsocksFmt.IsEmptyOrInvalidSip008(strData))
+        {
+            return -1;
+        }
         return await SaveCustomRawFileServer(config, strData, subid, isSub, subItem, customCoreType, profiles);
     }
 
@@ -2266,20 +2231,31 @@ public static class ConfigHandler
         DeleteBatchProfileFiles(oldSubscriptionProfiles);
         if (oldProfiles is { Count: > 0 })
         {
-            var currentProfiles = await AppManager.Instance.ProfileItems(subid) ?? [];
             var activeProfile = oldSubscriptionProfiles.FirstOrDefault(profile => profile.IndexId == config.IndexId);
-            var replacement = FindMatchedProfileItem(currentProfiles, activeProfile);
-            if (replacement != null)
+            if (activeProfile != null)
             {
-                await SetDefaultServerIndexCore(config, replacement.IndexId);
+                var currentProfiles = await AppManager.Instance.ProfileItems(subid) ?? [];
+                var replacement = new ProfileMatchIndex(currentProfiles).Find(activeProfile);
+                if (replacement != null)
+                {
+                    await SetDefaultServerIndexCore(config, replacement.IndexId);
+                }
             }
 
-            foreach (var profile in profiles)
+            var stats = StatisticsManager.Instance;
+            await stats.CloneServerStatItems(StatMatches());
+
+            // Defer the existence check until in-flight traffic updates have finished.
+            IEnumerable<(string? Source, string Target)> StatMatches()
             {
-                var previous = FindMatchedProfileItem(oldProfiles, profile);
-                if (previous != null)
+                if (!oldProfiles.Any(profile => stats.HasServerStat(profile.IndexId)))
                 {
-                    await StatisticsManager.Instance.CloneServerStatItem(previous.IndexId, profile.IndexId);
+                    yield break;
+                }
+                var previousProfiles = new ProfileMatchIndex(oldProfiles);
+                foreach (var profile in profiles)
+                {
+                    yield return (previousProfiles.Find(profile)?.IndexId, profile.IndexId);
                 }
             }
         }
@@ -2287,7 +2263,7 @@ public static class ConfigHandler
         await SaveConfig(config);
         if (isSub && subid.IsNotEmpty() && config.GuiItem.DeduplicateAfterSubscriptionUpdate)
         {
-            await DedupServerListCore(config, subid);
+            await DedupServerListCore(config, subid, subscriptionOnly: true);
         }
 
         return count;

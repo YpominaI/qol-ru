@@ -117,28 +117,30 @@ public static class ConnectionHandler
         {
             return -1;
         }
+        var best = int.MaxValue;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(Global.LocalFetch);
-            var best = int.MaxValue;
             for (var i = 0; i < 2; i++)
             {
+                if (i > 0)
+                {
+                    await Task.Delay(100, timeout.Token);
+                }
                 var timer = Stopwatch.StartNew();
                 using var response = await client.GetAsync(url, timeout.Token);
-                var elapsed = (int)timer.ElapsedMilliseconds;
-                if (elapsed > 0)
+                if (response.IsSuccessStatusCode)
                 {
-                    best = Math.Min(best, elapsed);
+                    best = Math.Min(best, Math.Max(1, (int)timer.ElapsedMilliseconds));
                 }
-                await Task.Delay(100, timeout.Token);
             }
-            return best == int.MaxValue ? -1 : best;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is (HttpRequestException or OperationCanceledException))
         {
-            return -1;
+            // A failed second request or expired probe budget does not invalidate the first sample.
         }
+        return best == int.MaxValue ? -1 : best;
     }
 
     private static async Task<int> ProbePingUrlAsync(HttpClient client, Uri url, TimeSpan timeout, CancellationToken cancellationToken)

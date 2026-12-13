@@ -14,6 +14,8 @@ public class CoreManager
 
     private ProcessService? _processService;
     private ProcessService? _processPreService;
+    private sealed record ProxyCandidate(ProcessService Process, bool AllowHttp);
+    private volatile ProxyCandidate? _proxyCandidate;
     private bool _linuxSudo = false;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
@@ -60,12 +62,52 @@ public class CoreManager
         }
     }
 
-    /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
-    /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
     public bool HasRunningCore => _processService is { HasExited: false };
 
-    internal enum LoadResult { NoChange, Started, TunStartFailed }
+    internal enum LoadResult { NoChange, Started, CoreStartFailed, TunProxyNotReady, TunStartFailed }
 
+    internal static LoadResult GetStartResult(bool mainRunning, bool proxyReady, bool tunHelperRequired, bool helperRunning)
+    {
+        if (!mainRunning)
+        {
+            return LoadResult.CoreStartFailed;
+        }
+        if (tunHelperRequired && !proxyReady)
+        {
+            return LoadResult.TunProxyNotReady;
+        }
+        return tunHelperRequired && !helperRunning ? LoadResult.TunStartFailed : LoadResult.Started;
+    }
+
+    internal static TimeSpan? SystemProxyTimeout(bool manual, bool allowHttp)
+        => manual ? TimeSpan.FromSeconds(allowHttp ? 3 : 1) : null;
+
+    internal async Task<bool> CanApplySystemProxyAsync(ESysProxyType type, bool manual = false)
+    {
+        if (type is ESysProxyType.ForcedClear or ESysProxyType.Unchanged)
+        {
+            return true;
+        }
+
+        var candidate = _proxyCandidate;
+        if (candidate == null)
+        {
+            return false;
+        }
+
+        // A custom pre-SOCKS port can differ from the port actually used by the system proxy.
+        var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        var previousMode = _config.SystemProxyItem.SysProxyType;
+        bool IsCurrent() => ReferenceEquals(candidate, _proxyCandidate) && candidate.Process == _processService && HasRunningCore
+            && _config.SystemProxyItem.SysProxyType == previousMode
+            && AppManager.Instance.GetLocalPort(EInboundProtocol.socks) == port;
+
+        var timeout = SystemProxyTimeout(manual, candidate.AllowHttp);
+        return await WaitForProxyPort(port, timeout, IsCurrent, candidate.AllowHttp) && IsCurrent();
+    }
+
+    /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
+    /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
     internal async Task<LoadResult> LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
         if (mainContext == null)
@@ -102,34 +144,40 @@ public class CoreManager
         }
 
         await CoreStart(mainContext);
-        if (preContext is { IsTunEnabled: true }
-            && !await WaitForProxyPort(preContext.Node.Port, coreRunning: () => HasRunningCore))
+        var proxyReady = preContext is not { IsTunEnabled: true }
+            || (HasRunningCore && await WaitForProxyPort(preContext.Node.Port, coreRunning: () => HasRunningCore));
+        if (proxyReady)
         {
-            const string message = "TUN не включён: локальный прокси SOCKS5 не ответил.";
-            await UpdateFunc(false, message);
-            NoticeManager.Instance.Enqueue(message);
-            AppManager.Instance.RunningCoreType = mainContext.RunCoreType;
-            AppEvents.RussianRulesCacheChanged.Publish();
-            return LoadResult.TunStartFailed;
+            await CoreStartPreService(preContext);
         }
-        await CoreStartPreService(preContext);
-        if (preContext is { IsTunEnabled: true } && _processPreService is not { HasExited: false })
+
+        // The main process can also exit while waiting for SOCKS or starting the TUN helper.
+        var startResult = GetStartResult(HasRunningCore, proxyReady, preContext?.IsTunEnabled == true,
+            _processPreService is { HasExited: false });
+        if (startResult == LoadResult.CoreStartFailed)
         {
-            const string message = "TUN не включён: не удалось запустить ядро sing-box.";
-            await UpdateFunc(false, message);
-            NoticeManager.Instance.Enqueue(message);
+            await CoreStop();
+            AppManager.Instance.RunningCoreType = default;
+            AppEvents.RussianRulesCacheChanged.Publish();
+            return LoadResult.CoreStartFailed;
+        }
+        _proxyCandidate = startResult == LoadResult.TunProxyNotReady || _processService == null
+            ? null : new ProxyCandidate(_processService, AllowHttpProxyProbe(mainContext, preContext));
+        if (startResult is LoadResult.TunProxyNotReady or LoadResult.TunStartFailed)
+        {
+            var message = proxyReady
+                ? "TUN не включён: не удалось запустить ядро sing-box."
+                : "TUN не включён: локальный прокси SOCKS5 не ответил.";
+            await UpdateFunc(true, message);
             AppManager.Instance.RunningCoreType = mainContext.RunCoreType;
             AppEvents.RussianRulesCacheChanged.Publish();
-            return LoadResult.TunStartFailed;
+            return startResult;
         }
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
         AppEvents.RussianRulesCacheChanged.Publish();
 
-        if (_processService != null)
-        {
-            await UpdateFunc(true, $"{node.GetSummary()}");
-        }
+        await UpdateFunc(true, $"{node.GetSummary()}");
         return LoadResult.Started;
     }
 
@@ -236,6 +284,7 @@ public class CoreManager
 
     public async Task CoreStop()
     {
+        _proxyCandidate = null;
         try
         {
             if (_processPreService != null)
@@ -274,12 +323,7 @@ public class CoreManager
         var coreInfo = CoreInfoManager.Instance.GetCoreInfo(coreType);
 
         var displayLog = node.ConfigType != EConfigType.Custom || node.DisplayLog;
-        var proc = await RunProcess(coreInfo, Global.CoreConfigFileName, displayLog, true, context.IsTunEnabled);
-        if (proc is null)
-        {
-            return;
-        }
-        _processService = proc;
+        _processService = await RunProcess(coreInfo, Global.CoreConfigFileName, displayLog, true, context.IsTunEnabled);
     }
 
     private async Task CoreStartPreService(CoreConfigContext? preContext)
@@ -307,8 +351,24 @@ public class CoreManager
         await _updateFunc?.Invoke(notify, msg);
     }
 
+    internal static bool AllowHttpProxyProbe(CoreConfigContext main, CoreConfigContext? pre)
+        => main.Node.ConfigType == EConfigType.Custom && pre == null && !main.IsTunEnabled;
+
+    private static async Task<bool> ProbeHttpProxyAsync(int port, CancellationToken ct)
+    {
+        // CONNECT only to the loopback listener itself. No DNS, system proxy or redirects.
+        var endpoint = $"{Global.Loopback}:{port}";
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        using var request = new HttpRequestMessage(HttpMethod.Connect, $"http://{endpoint}/");
+        request.Headers.Host = endpoint;
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        // A regular web server returning a generic 200 OK is not a proxy.
+        return response.StatusCode == HttpStatusCode.OK
+            && string.Equals(response.ReasonPhrase, "Connection established", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static async Task<bool> WaitForProxyPort(
-        int port, TimeSpan? timeout = null, Func<bool>? coreRunning = null)
+        int port, TimeSpan? timeout = null, Func<bool>? coreRunning = null, bool allowHttp = false)
     {
         // Loading large Geo databases from disk can take longer than a local HTTP probe.
         using var rootCts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(35));
@@ -317,6 +377,7 @@ public class CoreManager
         // SOCKS5 client greeting: VER=5, NMETHODS=1, METHOD=0x00 (no auth)
         ReadOnlyMemory<byte> greeting = new byte[] { 0x05, 0x01, 0x00 };
         var buf = new byte[2];
+        var tryHttp = false;
 
         while (!rootToken.IsCancellationRequested)
         {
@@ -332,29 +393,37 @@ public class CoreManager
                 // The core can be disposed during shutdown.
                 return false;
             }
-            using var tcp = new TcpClient();
-            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(rootToken, attemptCts.Token);
+            // Xray's HTTP CONNECT response can take longer than the local SOCKS5 greeting.
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(rootToken);
+            linkedCts.CancelAfter(tryHttp ? TimeSpan.FromSeconds(2) : TimeSpan.FromMilliseconds(250));
             var linkedToken = linkedCts.Token;
             try
             {
-                await tcp.ConnectAsync(Global.Loopback, port, linkedToken);
-                var stream = tcp.GetStream();
-
-                await stream.WriteAsync(greeting, linkedToken);
-
-                await stream.ReadExactlyAsync(buf, linkedToken);
-
-                // Server selection: VER=5, METHOD=0x00 — proxy is fully ready
-                if (buf[0] == 0x05 && buf[1] == 0x00)
+                if (tryHttp)
                 {
-                    return true;
+                    if (await ProbeHttpProxyAsync(port, linkedToken))
+                    {
+                        return true;
+                    }
+                }
+                else
+                {
+                    using var tcp = new TcpClient();
+                    await tcp.ConnectAsync(Global.Loopback, port, linkedToken);
+                    var stream = tcp.GetStream();
+                    await stream.WriteAsync(greeting, linkedToken);
+                    await stream.ReadExactlyAsync(buf, linkedToken);
+                    if (buf[0] == 0x05 && buf[1] == 0x00)
+                    {
+                        return true;
+                    }
                 }
             }
-            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is SocketException or IOException or HttpRequestException or OperationCanceledException)
             {
                 // The process may still be starting.
             }
+            tryHttp = allowHttp && !tryHttp;
             if (!rootToken.IsCancellationRequested)
             {
                 await Task.Delay(100);
